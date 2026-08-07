@@ -45,6 +45,8 @@ function parseArgs(argv) {
     thumbs: false,
     thumbSize: 480,
     copy: true,
+    geocode: true,
+    force: false,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -55,6 +57,8 @@ function parseArgs(argv) {
       case '--thumbs': args.thumbs = true; break;
       case '--no-copy': args.copy = false; break;
       case '--thumb-size': args.thumbSize = parseInt(argv[++i], 10) || 480; break;
+      case '--no-geocode': args.geocode = false; break;
+      case '--force': args.force = true; break;
       case '--help': case '-h': printHelp(); process.exit(0); break;
       default:
         console.warn(`Unknown argument: ${a}`);
@@ -75,7 +79,13 @@ Options:
   --thumbs            Generate thumbnails (requires optional 'sharp' package)
   --thumb-size <px>   Max thumbnail edge in pixels (default 480)
   --no-copy           Do not copy images into public; assume they already live there
+  --no-geocode        Skip reverse-geocoding GPS into place-name tags
+  --force             Re-index every image (ignore the existing photos.json)
   -h, --help          Show this help
+
+Re-runs are incremental: images unchanged since the last scan (same size and
+modified time) are kept from the existing photos.json and not re-processed, so
+nothing is indexed twice. New/changed images are added; deleted ones drop out.
 `);
 }
 
@@ -125,6 +135,51 @@ function round(n, places = 6) {
   if (typeof n !== 'number' || !isFinite(n)) return null;
   const f = 10 ** places;
   return Math.round(n * f) / f;
+}
+
+// --- Reverse geocoding (Nominatim) -----------------------------------------
+// Cached per run + rate-limited to respect the usage policy (~1 req/sec).
+const geoCache = new Map();
+let lastGeoAt = 0;
+
+function tagsFromAddress(a) {
+  if (!a) return [];
+  const city = a.city || a.town || a.village || a.municipality || a.hamlet || a.suburb;
+  const road = a.road || a.pedestrian || a.footway || a.path;
+  return [...new Set(
+    [road, city, a.state, a.country].map((s) => (s == null ? '' : String(s).trim())).filter(Boolean),
+  )];
+}
+
+async function reverseGeocode(lat, lon) {
+  const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  if (geoCache.has(key)) return geoCache.get(key);
+  const wait = 1100 - (Date.now() - lastGeoAt);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastGeoAt = Date.now();
+  let tags = [];
+  try {
+    const url = 'https://nominatim.openstreetmap.org/reverse'
+      + `?format=jsonv2&lat=${lat}&lon=${lon}&zoom=16&addressdetails=1`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'photo-index/1.0 (metadata scanner)', Accept: 'application/json' },
+    });
+    if (res.ok) tags = tagsFromAddress((await res.json()).address);
+  } catch {
+    tags = []; // offline / rate-limited → no place tags, non-fatal
+  }
+  geoCache.set(key, tags);
+  return tags;
+}
+
+async function readExistingIndex(outFile) {
+  try {
+    const raw = await fs.readFile(outFile, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.photos) ? parsed.photos : [];
+  } catch {
+    return [];
+  }
 }
 
 // Build the normalised photo record from raw exifr output + file stats.
@@ -197,11 +252,29 @@ async function main() {
   const thumbsDir = path.join(publicDir, 'thumbs');
   if (sharp) await fs.mkdir(thumbsDir, { recursive: true });
 
+  // Incremental: reuse records for files unchanged since the last scan.
+  const existing = args.force ? [] : await readExistingIndex(outFile);
+  const existingById = new Map(existing.map((r) => [r.id, r]));
+
   const photos = [];
   let done = 0;
+  let added = 0;
+  let reused = 0;
   for (const file of files) {
     try {
       const stats = await fs.stat(file);
+      const relPath = path.relative(imagesDir, file);
+      const id = crypto.createHash('sha1').update(relPath).digest('hex').slice(0, 12);
+
+      const prev = existingById.get(id);
+      if (!args.force && prev && prev.fileSize === stats.size && prev.modified === toISO(stats.mtime)) {
+        photos.push(prev); // unchanged — keep as-is (incl. any place tags)
+        reused++;
+        done++;
+        if (done % 25 === 0 || done === files.length) process.stdout.write(`\r  processed ${done}/${files.length}`);
+        continue;
+      }
+
       const buffer = await fs.readFile(file);
 
       let exif = null;
@@ -217,11 +290,8 @@ async function main() {
       let dims = null;
       try { dims = imageSize(buffer); } catch { /* non-fatal */ }
 
-      // Stable id from path so tags in the app survive re-scans.
       const relFromPublic = path.relative(publicDir, file);
       const insidePublic = !relFromPublic.startsWith('..');
-      const id = crypto.createHash('sha1')
-        .update(path.relative(imagesDir, file)).digest('hex').slice(0, 12);
 
       // Where the browser will fetch the image from.
       let src;
@@ -253,16 +323,27 @@ async function main() {
         }
       }
 
-      photos.push(buildRecord({
+      const record = buildRecord({
         id,
         src,
         thumb,
-        relPath: path.relative(imagesDir, file),
+        relPath,
         fileName: path.basename(file),
         stats,
         exif,
         dims,
-      }));
+      });
+
+      // Auto place-name tags from GPS.
+      if (args.geocode && record.gps) {
+        const placeTags = await reverseGeocode(record.gps.lat, record.gps.lon);
+        for (const t of placeTags) {
+          if (!record.keywords.some((k) => k.toLowerCase() === t.toLowerCase())) record.keywords.push(t);
+        }
+      }
+
+      photos.push(record);
+      added++;
     } catch (err) {
       console.warn(`Skipping ${file}: ${err.message}`);
     }
@@ -289,7 +370,7 @@ async function main() {
 
   await fs.mkdir(path.dirname(outFile), { recursive: true });
   await fs.writeFile(outFile, JSON.stringify(index, null, 2));
-  console.log(`Wrote ${photos.length} photo record(s) to ${path.relative(projectRoot, outFile)}`);
+  console.log(`Wrote ${photos.length} photo record(s) (${added} new, ${reused} unchanged) to ${path.relative(projectRoot, outFile)}`);
 }
 
 main().catch((err) => {

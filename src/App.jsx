@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useTags } from './lib/useTags.js';
+import { useRemoved } from './lib/useRemoved.js';
 import { yearOf } from './lib/format.js';
 import { revokeIndex } from './lib/scanFolder.js';
 import Sidebar from './components/Sidebar.jsx';
@@ -16,9 +17,12 @@ export default function App() {
   const [error, setError] = useState(null);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({ camera: null, year: null, tag: null, gps: false });
+  const [showRemoved, setShowRemoved] = useState(false);
   const [activeIndex, setActiveIndex] = useState(null);
 
   const { tags, addTag, removeTag, replaceAll } = useTags();
+  const { removed, toggleRemoved } = useRemoved();
+  const isRemoved = useCallback((id) => removed.has(id), [removed]);
 
   // Track a folder-scanned index so its object URLs can be revoked on replace.
   const scannedRef = useRef(null);
@@ -76,16 +80,28 @@ export default function App() {
     });
   }, [photos, query, filters, tagsFor]);
 
-  const activePhoto = activeIndex != null ? filtered[activeIndex] : null;
+  // Apply the soft-removed filter last: hide removed photos, unless the user is
+  // explicitly viewing the "removed" bin (where they can restore them).
+  const visible = useMemo(
+    () => filtered.filter((p) => (showRemoved ? removed.has(p.id) : !removed.has(p.id))),
+    [filtered, showRemoved, removed],
+  );
+
+  const removedCount = useMemo(
+    () => photos.reduce((n, p) => n + (removed.has(p.id) ? 1 : 0), 0),
+    [photos, removed],
+  );
+
+  const activePhoto = activeIndex != null ? visible[activeIndex] : null;
 
   const step = useCallback((delta) => {
     setActiveIndex((i) => {
       if (i == null) return i;
       const next = i + delta;
-      if (next < 0 || next >= filtered.length) return i;
+      if (next < 0 || next >= visible.length) return i;
       return next;
     });
-  }, [filtered.length]);
+  }, [visible.length]);
 
   const resetFilters = () => { setFilters({ camera: null, year: null, tag: null, gps: false }); setQuery(''); };
 
@@ -130,19 +146,31 @@ export default function App() {
             autoFocus
           />
           <div className="result-count">
-            {filtered.length} of {photos.length}
+            {visible.length}{showRemoved ? ' removed' : ` of ${photos.length - removedCount}`}
             {(query || filters.camera || filters.year || filters.tag || filters.gps) && (
               <button className="link" onClick={resetFilters}>clear</button>
             )}
+            <button
+              className={`toggle-removed${showRemoved ? ' active' : ''}`}
+              onClick={() => { setShowRemoved((v) => !v); setActiveIndex(null); }}
+              disabled={removedCount === 0 && !showRemoved}
+              title={showRemoved ? 'Back to library' : 'Show removed images'}
+            >
+              {showRemoved ? '← Back to library' : `🗑 Removed (${removedCount})`}
+            </button>
           </div>
         </header>
 
-        {filtered.length === 0 ? (
-          <div className="no-results">No photos match your search.</div>
+        {visible.length === 0 ? (
+          <div className="no-results">
+            {showRemoved ? 'No removed images.' : 'No photos match your search.'}
+          </div>
         ) : (
           <PhotoGrid
-            photos={filtered}
+            photos={visible}
             tagsFor={tagsFor}
+            isRemoved={isRemoved}
+            onToggleRemoved={toggleRemoved}
             onOpen={(i) => setActiveIndex(i)}
           />
         )}
@@ -152,7 +180,7 @@ export default function App() {
         <Lightbox
           photo={activePhoto}
           index={activeIndex}
-          total={filtered.length}
+          total={visible.length}
           userTags={tags[activePhoto.id] || []}
           exifKeywords={activePhoto.keywords || []}
           onAddTag={(t) => addTag(activePhoto.id, t)}

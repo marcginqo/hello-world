@@ -77,8 +77,14 @@ node scripts/scan.mjs [options]
   --thumbs            Generate thumbnails (needs optional `sharp`)
   --thumb-size <px>   Max thumbnail edge in pixels           (default 480)
   --no-copy           Don't copy images; assume they already live under public
+  --no-geocode        Skip reverse-geocoding GPS into place-name tags
+  --force             Re-index every image (ignore the existing photos.json)
   -h, --help          Show help
 ```
+
+Re-runs are **incremental**: images unchanged since the last scan (same size and
+modified time) are kept from the existing `photos.json` and not re-processed, so
+nothing is indexed twice. New/changed images are added; deleted ones drop out.
 
 Supported formats: JPEG, PNG, GIF, WebP, TIFF, HEIC/HEIF, AVIF, BMP, DNG.
 
@@ -132,8 +138,24 @@ Any consumer can read this file — the React app is just one example.
 - **Tagging** — add/remove your own tags on any photo. Tags are stored in the
   browser (`localStorage`) so they persist and survive re-scans (photo `id`s are
   derived from the file path). Metadata keywords from the file are shown too.
+- **Automatic place-name tags** — photos with GPS are reverse-geocoded during
+  indexing and tagged with their road / city / country (via OpenStreetMap
+  Nominatim). Toggle it with the *Add place-name tags* checkbox; results are
+  cached and calls are rate-limited. See the privacy note below.
+- **Remove from library (soft delete)** — hover a thumbnail and tick its
+  checkbox to hide a photo. It's never deleted from disk. The **🗑 Removed**
+  button in the toolbar shows the removed bin, where you can untick to restore.
+  Removed state persists per photo `id`.
+- **Incremental scanning** — re-scanning the same folder only processes new or
+  changed images; unchanged ones are reused from a cache, and nothing is indexed
+  twice. (Browser scans cache in IndexedDB; the CLI scanner reuses the existing
+  `photos.json` — pass `--force` to re-index everything.)
 - **Export / import tags** as JSON from the sidebar, so tags can be backed up or
   moved between machines.
+
+> **Privacy note:** place-name tagging sends photo coordinates to
+> `openstreetmap.org`. It's opt-out per scan in the browser (uncheck the box)
+> and via `--no-geocode` in the CLI.
 
 ## Sharing a single-file build
 

@@ -1,6 +1,6 @@
 import PhotoCard from './PhotoCard.jsx';
 
-export default function PhotoGrid({ photos, tagsFor, onOpen }) {
+export default function PhotoGrid({ photos, tagsFor, isRemoved, onToggleRemoved, onOpen }) {
   return (
     <div className="grid">
       {photos.map((p, i) => (
@@ -8,6 +8,8 @@ export default function PhotoGrid({ photos, tagsFor, onOpen }) {
           key={p.id}
           photo={p}
           tagCount={tagsFor(p).length}
+          removed={isRemoved(p.id)}
+          onToggleRemoved={onToggleRemoved}
           onClick={() => onOpen(i)}
         />
       ))}
