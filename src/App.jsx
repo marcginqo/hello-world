@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useTags } from './lib/useTags.js';
 import { yearOf } from './lib/format.js';
+import { revokeIndex } from './lib/scanFolder.js';
 import Sidebar from './components/Sidebar.jsx';
 import PhotoGrid from './components/PhotoGrid.jsx';
 import Lightbox from './components/Lightbox.jsx';
+import ScanControl from './components/ScanControl.jsx';
 
 // Resolve the index URL against Vite's base so it works when the app is
 // served from a sub-path (GitHub Pages) as well as from root.
@@ -18,6 +20,18 @@ export default function App() {
 
   const { tags, addTag, removeTag, replaceAll } = useTags();
 
+  // Track a folder-scanned index so its object URLs can be revoked on replace.
+  const scannedRef = useRef(null);
+  const handleScanned = useCallback((index) => {
+    if (scannedRef.current) revokeIndex(scannedRef.current);
+    scannedRef.current = index;
+    setError(null);
+    setData(index);
+    setActiveIndex(null);
+    setFilters({ camera: null, year: null, tag: null, gps: false });
+    setQuery('');
+  }, []);
+
   useEffect(() => {
     // Allow the index to be inlined (e.g. a self-contained single-file build)
     // via window.__PHOTO_INDEX__; otherwise fetch it over HTTP.
@@ -31,8 +45,8 @@ export default function App() {
         if (!r.ok) throw new Error(`Could not load ${INDEX_URL} (${r.status})`);
         return r.json();
       })
-      .then((json) => { if (!cancelled) setData(json); })
-      .catch((e) => { if (!cancelled) setError(e.message); });
+      .then((json) => { if (!cancelled && !scannedRef.current) setData(json); })
+      .catch((e) => { if (!cancelled && !scannedRef.current) setError(e.message); });
     return () => { cancelled = true; };
   }, []);
 
@@ -78,10 +92,11 @@ export default function App() {
   if (error) {
     return (
       <div className="empty">
-        <h1>Photo Index</h1>
+        <h1>◨ Photo Index</h1>
         <p className="error">{error}</p>
-        <p>Run the scanner to generate the index:</p>
-        <pre>npm run scan -- --thumbs</pre>
+        <p>Pick a folder to scan its photos here in your browser:</p>
+        <ScanControl onScanned={handleScanned} />
+        <p className="hint">…or generate an index with the CLI: <code>npm run scan -- --thumbs</code></p>
       </div>
     );
   }
@@ -99,7 +114,9 @@ export default function App() {
         setFilters={setFilters}
         allUserTags={tags}
         onImportTags={replaceAll}
+        onScanned={handleScanned}
         generatedAt={data.generatedAt}
+        folderName={data.source === 'folder' ? data.folderName : null}
       />
 
       <main className="main">

@@ -1,5 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { formatDateTime } from '../lib/format.js';
+import ScanControl from './ScanControl.jsx';
 
 // Build a sorted [value, count] list for a facet.
 function facetCounts(items, getValue) {
@@ -13,7 +14,8 @@ function facetCounts(items, getValue) {
 }
 
 export default function Sidebar({
-  photos, tagsFor, filters, setFilters, allUserTags, onImportTags, generatedAt,
+  photos, tagsFor, filters, setFilters, allUserTags, onImportTags,
+  onScanned, generatedAt, folderName,
 }) {
   const fileRef = useRef(null);
 
@@ -67,6 +69,12 @@ export default function Sidebar({
   return (
     <aside className="sidebar">
       <h1 className="brand">◨ Photo Index</h1>
+
+      <section className="facet">
+        <h2>Library</h2>
+        <ScanControl onScanned={onScanned} compact />
+        {folderName && <p className="hint folder">📁 {folderName}</p>}
+      </section>
 
       <section className="facet">
         <h2>View</h2>

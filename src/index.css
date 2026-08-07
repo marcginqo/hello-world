@@ -78,6 +78,23 @@ button { font: inherit; cursor: pointer; }
 
 .tag-io { display: flex; gap: 14px; margin-top: 12px; font-size: 12px; }
 .hint { color: var(--muted); font-size: 12px; margin: 4px 0; }
+.hint code { background: var(--bg-3); padding: 1px 5px; border-radius: 4px; }
+.hint.folder {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text);
+}
+
+/* ---------- Scan control ---------- */
+.scan { display: flex; flex-direction: column; gap: 6px; }
+.scan-btn {
+  background: var(--accent); border: none; color: #0b0d10;
+  border-radius: 8px; padding: 9px 12px; font-weight: 600; width: 100%;
+}
+.scan-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.scan-btn:disabled { opacity: 0.6; cursor: progress; }
+.empty .scan { max-width: 320px; align-items: center; }
+.empty .scan-btn { padding: 12px 20px; }
+.error.small { font-size: 12px; }
 .generated { color: var(--muted); font-size: 11px; margin-top: 24px; }
 
 /* ---------- Toolbar ---------- */

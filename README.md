@@ -27,7 +27,20 @@ npm run dev          # start the app at http://localhost:5173
 That first run uses the bundled sample photos. To index **your own** photos, see
 below.
 
-## Indexing your own photos
+## Scanning a folder from inside the app
+
+The sidebar has a **📂 Choose photo folder** button (under *Library*). Click it,
+pick a folder, and the app reads every image's EXIF/GPS metadata **entirely in
+your browser** — no server, nothing uploaded — and shows them immediately.
+Thumbnails are generated on the fly. Tags you add still persist in the browser.
+
+This uses the [File System Access API](https://developer.mozilla.org/docs/Web/API/File_System_API),
+so it works in **Chromium-based browsers (Chrome, Edge, Brave, Arc)**. In
+Firefox/Safari the button explains that you should use the command-line scanner
+below instead. Photos loaded this way live only for the session (their URLs are
+in-memory); to build a persistent, deployable index, use the scanner.
+
+## Indexing your own photos (command-line)
 
 The app is a static site: the browser can only display images it can fetch over
 HTTP, so your photos need to live under `public/`. Two ways to do that:
