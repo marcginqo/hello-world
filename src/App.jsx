@@ -1,0 +1,145 @@
+import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useTags } from './lib/useTags.js';
+import { yearOf } from './lib/format.js';
+import Sidebar from './components/Sidebar.jsx';
+import PhotoGrid from './components/PhotoGrid.jsx';
+import Lightbox from './components/Lightbox.jsx';
+
+// Resolve the index URL against Vite's base so it works when the app is
+// served from a sub-path (GitHub Pages) as well as from root.
+const INDEX_URL = `${import.meta.env.BASE_URL}photos.json`.replace(/\/\//g, '/');
+
+export default function App() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState({ camera: null, year: null, tag: null, gps: false });
+  const [activeIndex, setActiveIndex] = useState(null);
+
+  const { tags, addTag, removeTag, replaceAll } = useTags();
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(INDEX_URL)
+      .then((r) => {
+        if (!r.ok) throw new Error(`Could not load ${INDEX_URL} (${r.status})`);
+        return r.json();
+      })
+      .then((json) => { if (!cancelled) setData(json); })
+      .catch((e) => { if (!cancelled) setError(e.message); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const photos = data?.photos ?? [];
+
+  // Combine read-only EXIF keywords with user tags for each photo.
+  const tagsFor = useCallback(
+    (photo) => [...(photo.keywords || []), ...(tags[photo.id] || [])],
+    [tags],
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return photos.filter((p) => {
+      if (filters.camera && p.camera !== filters.camera) return false;
+      if (filters.year && yearOf(p.taken) !== filters.year) return false;
+      if (filters.gps && !p.gps) return false;
+      const allTags = tagsFor(p);
+      if (filters.tag && !allTags.some((t) => t === filters.tag)) return false;
+      if (q) {
+        const haystack = [
+          p.fileName, p.title, p.camera, p.lens, ...allTags,
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [photos, query, filters, tagsFor]);
+
+  const activePhoto = activeIndex != null ? filtered[activeIndex] : null;
+
+  const step = useCallback((delta) => {
+    setActiveIndex((i) => {
+      if (i == null) return i;
+      const next = i + delta;
+      if (next < 0 || next >= filtered.length) return i;
+      return next;
+    });
+  }, [filtered.length]);
+
+  const resetFilters = () => { setFilters({ camera: null, year: null, tag: null, gps: false }); setQuery(''); };
+
+  if (error) {
+    return (
+      <div className="empty">
+        <h1>Photo Index</h1>
+        <p className="error">{error}</p>
+        <p>Run the scanner to generate the index:</p>
+        <pre>npm run scan -- --thumbs</pre>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return <div className="empty"><p>Loading photos…</p></div>;
+  }
+
+  return (
+    <div className="layout">
+      <Sidebar
+        photos={photos}
+        tagsFor={tagsFor}
+        filters={filters}
+        setFilters={setFilters}
+        allUserTags={tags}
+        onImportTags={replaceAll}
+        generatedAt={data.generatedAt}
+      />
+
+      <main className="main">
+        <header className="toolbar">
+          <input
+            type="search"
+            className="search"
+            placeholder="Search by name, title, camera, lens or tag…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            autoFocus
+          />
+          <div className="result-count">
+            {filtered.length} of {photos.length}
+            {(query || filters.camera || filters.year || filters.tag || filters.gps) && (
+              <button className="link" onClick={resetFilters}>clear</button>
+            )}
+          </div>
+        </header>
+
+        {filtered.length === 0 ? (
+          <div className="no-results">No photos match your search.</div>
+        ) : (
+          <PhotoGrid
+            photos={filtered}
+            tagsFor={tagsFor}
+            onOpen={(i) => setActiveIndex(i)}
+          />
+        )}
+      </main>
+
+      {activePhoto && (
+        <Lightbox
+          photo={activePhoto}
+          index={activeIndex}
+          total={filtered.length}
+          userTags={tags[activePhoto.id] || []}
+          exifKeywords={activePhoto.keywords || []}
+          onAddTag={(t) => addTag(activePhoto.id, t)}
+          onRemoveTag={(t) => removeTag(activePhoto.id, t)}
+          onClose={() => setActiveIndex(null)}
+          onPrev={() => step(-1)}
+          onNext={() => step(1)}
+          onSelectTag={(t) => { setFilters((f) => ({ ...f, tag: t })); setActiveIndex(null); }}
+        />
+      )}
+    </div>
+  );
+}

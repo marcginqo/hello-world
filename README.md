@@ -1,4 +1,145 @@
-# hello-world
-This is my first repository
+# Photo Index
 
-I'm a Qlik Solutions Developer in Vancouver, Canada.
+Scan a folder of photos, extract their metadata into a single JSON file, and
+browse, **search**, **tag**, and **view** them in a React app.
+
+The project has two parts:
+
+1. **Scanner** (`scripts/scan.mjs`) — a small Node script that walks a folder of
+   images, reads EXIF / GPS / IPTC / XMP metadata with
+   [`exifr`](https://github.com/MikeKovarik/exifr), optionally generates
+   thumbnails, and writes `public/photos.json`.
+2. **React app** (`src/`) — a [Vite](https://vitejs.dev) + React single-page app
+   that reads `photos.json` and gives you a searchable, taggable, filterable
+   photo gallery with a full-metadata lightbox.
+
+It ships with a handful of generated sample photos so it runs out of the box.
+
+![grid + lightbox](docs/screenshot.png)
+
+## Quick start
+
+```bash
+npm install          # installs deps (sharp is optional, for thumbnails)
+npm run dev          # start the app at http://localhost:5173
+```
+
+That first run uses the bundled sample photos. To index **your own** photos, see
+below.
+
+## Indexing your own photos
+
+The app is a static site: the browser can only display images it can fetch over
+HTTP, so your photos need to live under `public/`. Two ways to do that:
+
+**Option A — point the scanner at your folder (it copies images in):**
+
+```bash
+npm run scan -- --images /path/to/my/photos --thumbs
+npm run dev
+```
+
+The scanner copies each image into `public/photos/`, writes thumbnails into
+`public/thumbs/` (with `--thumbs`), and regenerates `public/photos.json`.
+
+**Option B — put images under `public/photos/` yourself** (copy or symlink),
+then just scan in place:
+
+```bash
+# e.g.  ln -s /path/to/my/photos public/photos
+npm run scan -- --thumbs
+```
+
+Rebuild for production with `npm run build` (output in `dist/`), then deploy the
+`dist/` folder anywhere static (Netlify, GitHub Pages, S3, …).
+
+### Scanner options
+
+```
+node scripts/scan.mjs [options]
+
+  --images <dir>      Folder of images to scan recursively   (default public/photos)
+  --out <file>        Output JSON index                      (default public/photos.json)
+  --public <dir>      Web root; src paths are relative to it (default public)
+  --thumbs            Generate thumbnails (needs optional `sharp`)
+  --thumb-size <px>   Max thumbnail edge in pixels           (default 480)
+  --no-copy           Don't copy images; assume they already live under public
+  -h, --help          Show help
+```
+
+Supported formats: JPEG, PNG, GIF, WebP, TIFF, HEIC/HEIF, AVIF, BMP, DNG.
+
+Thumbnails are optional but recommended for large libraries — they keep the grid
+fast. They require the `sharp` package (installed automatically as an optional
+dependency); if it isn't available the scanner falls back to full-size images.
+
+## The JSON format
+
+`public/photos.json` looks like this:
+
+```jsonc
+{
+  "generatedAt": "2026-08-06T23:57:00.000Z",
+  "count": 4,
+  "photos": [
+    {
+      "id": "c28a7a1f8ac4",          // stable hash of the file path
+      "src": "/photos/city-night.jpg",
+      "thumb": "/thumbs/c28a7a1f8ac4.webp",
+      "fileName": "city-night.jpg",
+      "relPath": "city-night.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": null,
+      "fileSize": 19110,
+      "modified": "2026-08-06T23:57:13.660Z",
+      "taken": "2024-12-20T22:05:33.000Z",
+      "camera": "SONY ILCE-7M4",
+      "lens": "FE 24mm F1.4 GM",
+      "focalLength": 24,
+      "aperture": 2.8,
+      "shutter": 0.0166,             // seconds (shown as 1/60s)
+      "iso": 3200,
+      "gps": { "lat": 49.282, "lon": -123.1171 },
+      "title": "Downtown after dark",
+      "keywords": []                 // IPTC/XMP keywords baked into the file
+    }
+  ]
+}
+```
+
+Any consumer can read this file — the React app is just one example.
+
+## Features
+
+- **Search** across file name, title, camera, lens, and all tags.
+- **Filter** by year, camera, tag, or "only photos with a location."
+- **Lightbox** with full EXIF (camera, lens, exposure, dimensions, size) and a
+  GPS link to OpenStreetMap. Arrow keys navigate, `Esc` closes.
+- **Tagging** — add/remove your own tags on any photo. Tags are stored in the
+  browser (`localStorage`) so they persist and survive re-scans (photo `id`s are
+  derived from the file path). Metadata keywords from the file are shown too.
+- **Export / import tags** as JSON from the sidebar, so tags can be backed up or
+  moved between machines.
+
+## Regenerating the sample photos
+
+The bundled samples are produced by a dev-only helper:
+
+```bash
+npm run gen-samples   # writes 4 JPEGs with full EXIF into public/photos
+npm run scan -- --thumbs
+```
+
+## Project layout
+
+```
+scripts/scan.mjs         image metadata scanner  →  public/photos.json
+scripts/gen-samples.mjs  dev-only: generate demo JPEGs with EXIF
+public/photos.json       generated index (consumed by the app)
+public/photos/           images served to the browser
+public/thumbs/           generated thumbnails
+src/App.jsx              app shell, search + filter logic
+src/components/          Sidebar, PhotoGrid, PhotoCard, Lightbox
+src/lib/                 formatting helpers + tag persistence hook
+```

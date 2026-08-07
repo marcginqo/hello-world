@@ -1,0 +1,103 @@
+{
+  "generatedAt": "2026-08-07T00:02:41.858Z",
+  "count": 4,
+  "photos": [
+    {
+      "id": "c28a7a1f8ac4",
+      "src": "/photos/city-night.jpg",
+      "thumb": "/thumbs/c28a7a1f8ac4.webp",
+      "fileName": "city-night.jpg",
+      "relPath": "city-night.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": null,
+      "fileSize": 19110,
+      "modified": "2026-08-06T23:57:13.660Z",
+      "taken": "2024-12-20T22:05:33.000Z",
+      "camera": "SONY ILCE-7M4",
+      "lens": "FE 24mm F1.4 GM",
+      "focalLength": 24,
+      "aperture": 2.8,
+      "shutter": 0.016666666666666666,
+      "iso": 3200,
+      "gps": {
+        "lat": 49.282,
+        "lon": -123.1171
+      },
+      "title": "Downtown after dark",
+      "keywords": []
+    },
+    {
+      "id": "24f5a0857f44",
+      "src": "/photos/mountain-hike.jpg",
+      "thumb": "/thumbs/24f5a0857f44.webp",
+      "fileName": "mountain-hike.jpg",
+      "relPath": "mountain-hike.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": null,
+      "fileSize": 19491,
+      "modified": "2026-08-06T23:57:13.628Z",
+      "taken": "2024-09-02T08:15:00.000Z",
+      "camera": "Apple iPhone 14 Pro",
+      "lens": "iPhone 14 Pro back camera",
+      "focalLength": 6.9,
+      "aperture": 1.8,
+      "shutter": 0.0008333333333333334,
+      "iso": 64,
+      "gps": {
+        "lat": 50.1163,
+        "lon": -122.9574
+      },
+      "title": "Trail to the summit",
+      "keywords": []
+    },
+    {
+      "id": "8da6eab983b5",
+      "src": "/photos/beach-sunset.jpg",
+      "thumb": "/thumbs/8da6eab983b5.webp",
+      "fileName": "beach-sunset.jpg",
+      "relPath": "beach-sunset.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": null,
+      "fileSize": 19555,
+      "modified": "2026-08-06T23:57:13.592Z",
+      "taken": "2023-07-14T19:42:10.000Z",
+      "camera": "Canon EOS R5",
+      "lens": "RF50mm F1.2 L USM",
+      "focalLength": 50,
+      "aperture": 8,
+      "shutter": 0.004,
+      "iso": 100,
+      "gps": {
+        "lat": 49.2827,
+        "lon": -123.1207
+      },
+      "title": "Sunset at the beach",
+      "keywords": []
+    },
+    {
+      "id": "8ba1ebe48b8a",
+      "src": "/photos/portrait.jpg",
+      "thumb": "/thumbs/8ba1ebe48b8a.webp",
+      "fileName": "portrait.jpg",
+      "relPath": "portrait.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": null,
+      "fileSize": 15046,
+      "modified": "2026-08-06T23:57:13.688Z",
+      "taken": "2023-03-11T14:30:00.000Z",
+      "camera": "NIKON Z6",
+      "lens": "NIKKOR Z 85mm f/1.8 S",
+      "focalLength": 85,
+      "aperture": 1.4,
+      "shutter": 0.005,
+      "iso": 200,
+      "gps": null,
+      "title": "Studio portrait",
+      "keywords": []
+    }
+  ]
+}
