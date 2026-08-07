@@ -31,14 +31,24 @@ below.
 
 The sidebar has a **📂 Choose photo folder** button (under *Library*). Click it,
 pick a folder, and the app reads every image's EXIF/GPS metadata **entirely in
-your browser** — no server, nothing uploaded — and shows them immediately.
-Thumbnails are generated on the fly. Tags you add still persist in the browser.
+your browser** — no server, nothing uploaded.
+
+The scan **saves its results into the folder you pick**:
+
+- `photo-index.json` — the index, written to the root of the folder
+- `thumbs/<id>.webp` — one generated thumbnail per photo
+
+Because it writes those files, the picker asks for **read-and-write** access to
+the folder. This makes the library **persistent**: next time you open the app it
+reloads that folder automatically (you may need to click **Reconnect** once per
+session to re-grant access, unless you chose *Allow on every visit*). Re-scanning
+the same folder is **incremental** — only new or changed images are processed,
+and nothing is indexed twice.
 
 This uses the [File System Access API](https://developer.mozilla.org/docs/Web/API/File_System_API),
 so it works in **Chromium-based browsers (Chrome, Edge, Brave, Arc)**. In
 Firefox/Safari the button explains that you should use the command-line scanner
-below instead. Photos loaded this way live only for the session (their URLs are
-in-memory); to build a persistent, deployable index, use the scanner.
+below instead.
 
 ## Indexing your own photos (command-line)
 
@@ -147,9 +157,9 @@ Any consumer can read this file — the React app is just one example.
   button in the toolbar shows the removed bin, where you can untick to restore.
   Removed state persists per photo `id`.
 - **Incremental scanning** — re-scanning the same folder only processes new or
-  changed images; unchanged ones are reused from a cache, and nothing is indexed
-  twice. (Browser scans cache in IndexedDB; the CLI scanner reuses the existing
-  `photos.json` — pass `--force` to re-index everything.)
+  changed images; unchanged ones are reused, and nothing is indexed twice. The
+  in-app scan reuses the folder's `photo-index.json`; the CLI scanner reuses
+  `public/photos.json` (pass `--force` to re-index everything).
 - **Export / import tags** as JSON from the sidebar, so tags can be backed up or
   moved between machines.
 

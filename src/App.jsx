@@ -2,11 +2,15 @@ import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useTags } from './lib/useTags.js';
 import { useRemoved } from './lib/useRemoved.js';
 import { yearOf } from './lib/format.js';
-import { revokeIndex } from './lib/scanFolder.js';
+import {
+  revokeIndex, loadIndexFromDisk, queryPermission, ensurePermission,
+} from './lib/scanFolder.js';
+import { loadDirHandle, clearDirHandle } from './lib/db.js';
 import Sidebar from './components/Sidebar.jsx';
 import PhotoGrid from './components/PhotoGrid.jsx';
 import Lightbox from './components/Lightbox.jsx';
 import ScanControl from './components/ScanControl.jsx';
+import Reconnect from './components/Reconnect.jsx';
 
 // Resolve the index URL against Vite's base so it works when the app is
 // served from a sub-path (GitHub Pages) as well as from root.
@@ -15,6 +19,7 @@ const INDEX_URL = `${import.meta.env.BASE_URL}photos.json`.replace(/\/\//g, '/')
 export default function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [reconnect, setReconnect] = useState(null); // {name, handle} when a saved folder needs a click
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({ camera: null, year: null, tag: null, gps: false });
   const [showRemoved, setShowRemoved] = useState(false);
@@ -30,6 +35,7 @@ export default function App() {
     if (scannedRef.current) revokeIndex(scannedRef.current);
     scannedRef.current = index;
     setError(null);
+    setReconnect(null);
     setData(index);
     setActiveIndex(null);
     setFilters({ camera: null, year: null, tag: null, gps: false });
@@ -37,22 +43,69 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // Allow the index to be inlined (e.g. a self-contained single-file build)
-    // via window.__PHOTO_INDEX__; otherwise fetch it over HTTP.
+    let cancelled = false;
+
+    // 1) Inlined index (self-contained single-file build).
     if (typeof window !== 'undefined' && window.__PHOTO_INDEX__) {
       setData(window.__PHOTO_INDEX__);
-      return;
+      return () => { cancelled = true; };
     }
-    let cancelled = false;
-    fetch(INDEX_URL)
-      .then((r) => {
+
+    // 2) A previously-scanned folder we can reconnect to.
+    const tryDiskThenFetch = async () => {
+      try {
+        const saved = await loadDirHandle();
+        if (saved?.handle) {
+          const perm = await queryPermission(saved.handle, 'readwrite');
+          if (perm === 'granted') {
+            const index = await loadIndexFromDisk(saved.handle);
+            if (index && !cancelled && !scannedRef.current) {
+              scannedRef.current = index;
+              setData(index);
+              return;
+            }
+          } else if (perm === 'prompt') {
+            // Needs a user gesture to re-grant; show the Reconnect screen.
+            if (!cancelled) setReconnect({ name: saved.name, handle: saved.handle });
+            return;
+          } else {
+            await clearDirHandle(); // denied → forget it
+          }
+        }
+      } catch {
+        /* fall through to the bundled index */
+      }
+
+      // 3) Bundled photos.json fallback (CLI output / samples).
+      try {
+        const r = await fetch(INDEX_URL);
         if (!r.ok) throw new Error(`Could not load ${INDEX_URL} (${r.status})`);
-        return r.json();
-      })
-      .then((json) => { if (!cancelled && !scannedRef.current) setData(json); })
-      .catch((e) => { if (!cancelled && !scannedRef.current) setError(e.message); });
+        const json = await r.json();
+        if (!cancelled && !scannedRef.current) setData(json);
+      } catch (e) {
+        if (!cancelled && !scannedRef.current && !reconnect) setError(e.message);
+      }
+    };
+
+    tryDiskThenFetch();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Reconnect to the saved folder (user gesture) and load its library.
+  const doReconnect = useCallback(async () => {
+    if (!reconnect?.handle) return false;
+    const perm = await ensurePermission(reconnect.handle, 'readwrite');
+    if (perm !== 'granted') return false;
+    const index = await loadIndexFromDisk(reconnect.handle);
+    if (!index) return false;
+    if (scannedRef.current) revokeIndex(scannedRef.current);
+    scannedRef.current = index;
+    setReconnect(null);
+    setError(null);
+    setData(index);
+    return true;
+  }, [reconnect]);
 
   const photos = data?.photos ?? [];
 
@@ -104,6 +157,16 @@ export default function App() {
   }, [visible.length]);
 
   const resetFilters = () => { setFilters({ camera: null, year: null, tag: null, gps: false }); setQuery(''); };
+
+  if (reconnect && !data) {
+    return (
+      <Reconnect
+        name={reconnect.name}
+        onReconnect={doReconnect}
+        onScanned={handleScanned}
+      />
+    );
+  }
 
   if (error) {
     return (

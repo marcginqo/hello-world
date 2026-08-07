@@ -1,14 +1,14 @@
-// Client-side folder scanner.
+// Client-side folder scanner with on-disk persistence.
 //
-// Uses the File System Access API (window.showDirectoryPicker) to read a
-// folder the user picks, parses EXIF/GPS/IPTC/XMP in the browser with exifr,
-// optionally reverse-geocodes GPS into place-name tags, and builds the same
-// photo-index records the Node scanner produces — entirely client-side, no
-// server. Chromium-based browsers only.
-//
-// Re-scanning the same folder is incremental: records for unchanged files are
-// reused from the cache (no re-parse, no re-geocode), so only new/changed
-// images are processed and nothing is indexed twice.
+// Uses the File System Access API (window.showDirectoryPicker) in READWRITE
+// mode. It parses EXIF/GPS/IPTC/XMP in the browser with exifr, optionally
+// reverse-geocodes GPS into place-name tags, generates thumbnails, and writes
+// the results INTO the picked folder:
+//   <folder>/photo-index.json   — the index the app reloads on open
+//   <folder>/thumbs/<id>.webp    — one thumbnail per photo
+// Re-scanning is incremental: unchanged files are reused from the existing
+// photo-index.json, so only new/changed images are processed and nothing is
+// indexed twice. Chromium-based browsers only.
 import exifr from 'exifr/dist/full.esm.mjs';
 import { reverseGeocodeTags } from './geocode.js';
 
@@ -17,12 +17,29 @@ const IMAGE_EXTS = new Set([
   'heic', 'heif', 'avif', 'bmp', 'dng',
 ]);
 
+const INDEX_FILE = 'photo-index.json';
+const THUMBS_DIR = 'thumbs';
+const SCHEMA = 'photo-index/1';
+
 export function isSupported() {
   return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
 }
 
 export async function pickDirectory() {
-  return window.showDirectoryPicker({ id: 'photo-index', mode: 'read' });
+  return window.showDirectoryPicker({ id: 'photo-index', mode: 'readwrite' });
+}
+
+// Permission helpers for handles restored from IndexedDB.
+export async function ensurePermission(handle, mode = 'readwrite') {
+  if (!handle?.queryPermission) return 'granted';
+  const q = await handle.queryPermission({ mode });
+  if (q === 'granted') return 'granted';
+  const r = await handle.requestPermission({ mode });
+  return r;
+}
+export async function queryPermission(handle, mode = 'readwrite') {
+  if (!handle?.queryPermission) return 'granted';
+  return handle.queryPermission({ mode });
 }
 
 function extOf(name) {
@@ -50,8 +67,12 @@ function round(n, places = 6) {
   return Math.round(n * f) / f;
 }
 
+// Walk the folder for images, skipping our own generated output so the scanner
+// never ingests its thumbnails or index file.
 async function* walk(dirHandle, prefix = '') {
   for await (const entry of dirHandle.values()) {
+    if (prefix === '' && entry.kind === 'directory' && entry.name === THUMBS_DIR) continue;
+    if (prefix === '' && entry.kind === 'file' && entry.name === INDEX_FILE) continue;
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.kind === 'directory') {
       yield* walk(entry, rel);
@@ -61,15 +82,37 @@ async function* walk(dirHandle, prefix = '') {
   }
 }
 
-// Downscale to a thumbnail data URL (kept as a data URL, not a blob URL, so it
-// can be cached in IndexedDB and survive reloads). Honours EXIF orientation.
-// Returns {thumb:null} if the browser can't decode the image (e.g. HEIC).
+// --- File System Access helpers --------------------------------------------
+
+// Resolve a possibly-nested folder-relative path to a file handle.
+async function resolvePath(dirHandle, relPath, { create = false } = {}) {
+  const parts = relPath.split('/').filter(Boolean);
+  const fileName = parts.pop();
+  let dir = dirHandle;
+  for (const part of parts) dir = await dir.getDirectoryHandle(part, { create });
+  return dir.getFileHandle(fileName, { create });
+}
+
+async function getFileByPath(dirHandle, relPath) {
+  const handle = await resolvePath(dirHandle, relPath);
+  return handle.getFile();
+}
+
+async function writeFile(dirHandle, relPath, data) {
+  const handle = await resolvePath(dirHandle, relPath, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(data);
+  await writable.close();
+}
+
+// Downscale to a thumbnail Blob (webp). Honours EXIF orientation. Returns
+// {blob:null} if the browser can't decode the image (e.g. HEIC).
 async function makeThumb(file, maxEdge) {
   let bmp;
   try {
     bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
-    return { thumb: null, width: null, height: null };
+    return { blob: null, width: null, height: null };
   }
   const { width, height } = bmp;
   const scale = Math.min(1, maxEdge / Math.max(width, height));
@@ -80,12 +123,13 @@ async function makeThumb(file, maxEdge) {
   canvas.height = th;
   canvas.getContext('2d').drawImage(bmp, 0, 0, tw, th);
   bmp.close?.();
-  let thumb = null;
-  try { thumb = canvas.toDataURL('image/webp', 0.8); } catch { thumb = null; }
-  return { thumb, width, height };
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/webp', 0.8));
+  return { blob, width, height };
 }
 
-async function buildRecord({ rel, file, exif, dims, geocode }) {
+// Build the persisted (disk) record for a freshly-processed file.
+function buildDiskRecord({ rel, file, exif, dims, placeTags }) {
+  const id = hashId(rel);
   const taken =
     toISO(exif?.DateTimeOriginal) || toISO(exif?.CreateDate) || toISO(exif?.ModifyDate) || null;
   const lat = round(exif?.latitude);
@@ -96,13 +140,8 @@ async function buildRecord({ rel, file, exif, dims, geocode }) {
   const keywords = (Array.isArray(rawKeywords) ? rawKeywords : [rawKeywords])
     .filter((k) => typeof k === 'string' && k.trim())
     .map((k) => k.trim());
-
-  // Auto place-name tags from GPS.
-  if (geocode && gps) {
-    const placeTags = await reverseGeocodeTags(gps.lat, gps.lon);
-    for (const t of placeTags) {
-      if (!keywords.some((k) => k.toLowerCase() === t.toLowerCase())) keywords.push(t);
-    }
+  for (const t of placeTags || []) {
+    if (!keywords.some((k) => k.toLowerCase() === t.toLowerCase())) keywords.push(t);
   }
 
   const camera = [exif?.Make, exif?.Model]
@@ -110,9 +149,9 @@ async function buildRecord({ rel, file, exif, dims, geocode }) {
     .replace(/\b(\w+)\s+\1\b/i, '$1') || null;
 
   return {
-    id: hashId(rel),
-    src: URL.createObjectURL(file),
-    thumb: dims.thumb || null,
+    id,
+    src: rel, // folder-relative path (portable)
+    thumb: dims.blob ? `${THUMBS_DIR}/${id}.webp` : null,
     fileName: file.name,
     relPath: rel,
     width: exif?.ExifImageWidth || dims.width || null,
@@ -133,12 +172,6 @@ async function buildRecord({ rel, file, exif, dims, geocode }) {
   };
 }
 
-// Strip the session-only object URL before caching; the thumb (data URL) stays.
-function toLean(record) {
-  const { src, ...lean } = record;
-  return lean;
-}
-
 function sortPhotos(photos) {
   photos.sort((a, b) => {
     const ta = a.taken || a.modified || '';
@@ -148,26 +181,90 @@ function sortPhotos(photos) {
   });
 }
 
+// Turn a disk record into a display record by resolving object URLs from the
+// folder. Thumb is resolved eagerly; the full-size src is resolved lazily on
+// demand (getSrc) to keep the live object-URL count low for big libraries.
+async function toDisplayRecord(dirHandle, rec) {
+  let thumbUrl = null;
+  if (rec.thumb) {
+    try { thumbUrl = URL.createObjectURL(await getFileByPath(dirHandle, rec.thumb)); } catch { thumbUrl = null; }
+  }
+  let srcUrl = null;
+  const getSrc = async () => {
+    if (srcUrl) return srcUrl;
+    srcUrl = URL.createObjectURL(await getFileByPath(dirHandle, rec.relPath));
+    return srcUrl;
+  };
+  return {
+    ...rec,
+    thumb: thumbUrl,
+    src: null,
+    getSrc,
+    _revoke: () => {
+      if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+      if (srcUrl) URL.revokeObjectURL(srcUrl);
+    },
+  };
+}
+
+// Read and parse the on-disk index (metadata only). Returns [] if absent.
+export async function readDiskIndex(dirHandle) {
+  try {
+    const file = await getFileByPath(dirHandle, INDEX_FILE);
+    const parsed = JSON.parse(await file.text());
+    return Array.isArray(parsed?.photos) ? parsed.photos : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Scan a picked directory handle into photo records, incrementally.
- * @param {FileSystemDirectoryHandle} dirHandle
- * @param {object} opts
- * @param {(done:number,total:number|null)=>void} [opts.onProgress]
- * @param {number} [opts.thumbSize] max thumbnail edge in px
- * @param {boolean} [opts.geocode] reverse-geocode GPS into place tags
- * @param {Array} [opts.existing] cached lean records from a previous scan
- * @returns {Promise<object>} index { generatedAt, count, photos, leanRecords, added, reused, folderName, source }
+ * Load a previously-scanned library from disk into display records.
+ * Records whose source file is missing are skipped (not deleted from json).
+ * @returns {Promise<object|null>} index or null if there's no photo-index.json
+ */
+export async function loadIndexFromDisk(dirHandle) {
+  const diskPhotos = await readDiskIndex(dirHandle);
+  if (diskPhotos.length === 0) {
+    // Distinguish "no index file" from "empty index".
+    try { await getFileByPath(dirHandle, INDEX_FILE); } catch { return null; }
+  }
+  const photos = [];
+  for (const rec of diskPhotos) {
+    try {
+      await getFileByPath(dirHandle, rec.relPath); // verify source still exists
+      photos.push(await toDisplayRecord(dirHandle, rec));
+    } catch {
+      /* source deleted since last scan — skip */
+    }
+  }
+  sortPhotos(photos);
+  return {
+    generatedAt: new Date().toISOString(),
+    count: photos.length,
+    photos,
+    folderName: dirHandle.name,
+    source: 'folder',
+  };
+}
+
+/**
+ * Scan a picked directory, writing thumbnails + photo-index.json into it.
+ * Incremental against the existing on-disk index.
  */
 export async function scanDirectory(dirHandle, {
-  onProgress, thumbSize = 480, geocode = false, existing = [],
+  onProgress, thumbSize = 480, geocode = false,
 } = {}) {
+  const existing = await readDiskIndex(dirHandle);
   const existingById = new Map(existing.map((r) => [r.id, r]));
 
-  // First pass: collect handles so we can report a total.
+  // Collect handles first so we can report a total.
   const items = [];
   for await (const it of walk(dirHandle)) items.push(it);
 
-  const photos = [];
+  const thumbsDir = await dirHandle.getDirectoryHandle(THUMBS_DIR, { create: true });
+
+  const diskRecords = [];
   let done = 0;
   let added = 0;
   let reused = 0;
@@ -182,8 +279,7 @@ export async function scanDirectory(dirHandle, {
         && prev.modified === toISO(file.lastModified);
 
       if (unchanged) {
-        // Reuse cached metadata + thumb; only the full-size URL is per-session.
-        photos.push({ ...prev, src: URL.createObjectURL(file) });
+        diskRecords.push(prev); // keep as-is (incl. its thumb + place tags)
         reused++;
       } else {
         let exif = null;
@@ -192,8 +288,23 @@ export async function scanDirectory(dirHandle, {
             tiff: true, exif: true, gps: true, iptc: true, xmp: true, mergeOutput: true,
           });
         } catch { exif = null; }
+
         const dims = await makeThumb(file, thumbSize);
-        photos.push(await buildRecord({ rel, file, exif, dims, geocode }));
+        if (dims.blob) {
+          const writable = await thumbsDir.getFileHandle(`${id}.webp`, { create: true })
+            .then((h) => h.createWritable());
+          await writable.write(dims.blob);
+          await writable.close();
+        }
+
+        let placeTags = [];
+        const lat = round(exif?.latitude);
+        const lon = round(exif?.longitude);
+        if (geocode && lat != null && lon != null) {
+          placeTags = await reverseGeocodeTags(lat, lon);
+        }
+
+        diskRecords.push(buildDiskRecord({ rel, file, exif, dims, placeTags }));
         added++;
       }
     } catch {
@@ -203,13 +314,26 @@ export async function scanDirectory(dirHandle, {
     onProgress?.(done, items.length);
   }
 
-  sortPhotos(photos);
+  sortPhotos(diskRecords);
+
+  // Write the index last, so it never references thumbs that weren't written.
+  const diskIndex = {
+    schema: SCHEMA,
+    generatedAt: new Date().toISOString(),
+    count: diskRecords.length,
+    thumbSize,
+    photos: diskRecords,
+  };
+  await writeFile(dirHandle, INDEX_FILE, JSON.stringify(diskIndex, null, 2));
+
+  // Build display records (resolve URLs from disk) for immediate rendering.
+  const photos = [];
+  for (const rec of diskRecords) photos.push(await toDisplayRecord(dirHandle, rec));
 
   return {
-    generatedAt: new Date().toISOString(),
+    generatedAt: diskIndex.generatedAt,
     count: photos.length,
     photos,
-    leanRecords: photos.map(toLean),
     added,
     reused,
     folderName: dirHandle.name,
@@ -217,10 +341,12 @@ export async function scanDirectory(dirHandle, {
   };
 }
 
-// Release full-size object URLs from a previous scan (thumbs are data URLs).
+// Release object URLs from a previous scan/load.
 export function revokeIndex(index) {
   if (!index?.photos) return;
   for (const p of index.photos) {
-    if (p.src?.startsWith('blob:')) URL.revokeObjectURL(p.src);
+    if (typeof p._revoke === 'function') { p._revoke(); continue; }
+    if (p.src?.startsWith?.('blob:')) URL.revokeObjectURL(p.src);
+    if (p.thumb?.startsWith?.('blob:')) URL.revokeObjectURL(p.thumb);
   }
 }

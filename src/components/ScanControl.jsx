@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { isSupported, pickDirectory, scanDirectory } from '../lib/scanFolder.js';
-import { loadFolderCache, saveFolderCache } from '../lib/db.js';
+import { saveDirHandle } from '../lib/db.js';
 
-// Folder picker + scan trigger. Reads a local folder entirely in the browser,
-// re-uses cached records for unchanged files (incremental), and hands the
-// resulting index back via onScanned.
+// Folder picker + scan trigger. Reads a local folder, writes an index +
+// thumbnails into it, and hands the resulting library back via onScanned.
 export default function ScanControl({ onScanned, compact = false }) {
   const [status, setStatus] = useState(null); // {done,total} while scanning
   const [busy, setBusy] = useState(false);
@@ -27,13 +26,11 @@ export default function ScanControl({ onScanned, compact = false }) {
     setBusy(true);
     setStatus({ done: 0, total: null });
     try {
-      const existing = await loadFolderCache(handle.name);
       const index = await scanDirectory(handle, {
         geocode,
-        existing,
         onProgress: (done, total) => setStatus({ done, total }),
       });
-      await saveFolderCache(handle.name, index.leanRecords);
+      await saveDirHandle(handle); // remember for reconnect on next open
       if (index.count === 0) {
         setError('No images found in that folder.');
       } else {
@@ -41,7 +38,8 @@ export default function ScanControl({ onScanned, compact = false }) {
       }
       onScanned(index);
     } catch (e) {
-      setError(e?.message || 'Scan failed.');
+      if (e?.name === 'NotAllowedError') setError('Write permission was denied — the app needs it to save the index.');
+      else setError(e?.message || 'Scan failed.');
     } finally {
       setBusy(false);
       setStatus(null);
@@ -80,6 +78,9 @@ export default function ScanControl({ onScanned, compact = false }) {
       )}
       {note && !busy && <p className="hint">{note}</p>}
       {error && <p className="error small">{error}</p>}
+      {!compact && !busy && !error && (
+        <p className="hint">Saves <code>photo-index.json</code> and a <code>thumbs/</code> folder into the folder you pick, so it reloads next time.</p>
+      )}
     </div>
   );
 }

@@ -1,14 +1,13 @@
-// Tiny IndexedDB-backed cache of scanned folder indexes.
+// Tiny IndexedDB store for the last-used folder handle.
 //
-// The browser folder scan is otherwise ephemeral. To support incremental
-// re-scans ("open the same folder again → only index new photos") we persist a
-// "lean" copy of each folder's records (everything except the session-only
-// full-size object URL; thumbnails are kept as data URLs so they survive).
-// Keyed by folder name.
+// A FileSystemDirectoryHandle is structured-cloneable, so we persist it here
+// and reconnect to it on the next visit (re-granting permission as needed) to
+// reload the on-disk photo-index.json without the user re-picking the folder.
 
 const DB_NAME = 'photo-index';
-const STORE = 'folders';
-const VERSION = 1;
+const STORE = 'handles';
+const VERSION = 2;
+const KEY = 'last';
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -19,7 +18,9 @@ function openDB() {
     const req = indexedDB.open(DB_NAME, VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      // Drop the old lean-record cache store if present; recreate cleanly.
+      for (const name of Array.from(db.objectStoreNames)) db.deleteObjectStore(name);
+      db.createObjectStore(STORE);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -31,7 +32,7 @@ async function withStore(mode, fn) {
   try {
     db = await openDB();
   } catch {
-    return undefined; // no IndexedDB → caching disabled, scanning still works
+    return undefined; // no IndexedDB → reconnect disabled, scanning still works
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
@@ -42,19 +43,27 @@ async function withStore(mode, fn) {
   });
 }
 
-// Returns an array of lean records for a folder (or []).
-export async function loadFolderCache(folderName) {
+export async function saveDirHandle(handle) {
   try {
-    const result = await withStore('readonly', (store) => store.get(folderName));
-    return Array.isArray(result) ? result : [];
+    await withStore('readwrite', (store) =>
+      store.put({ handle, name: handle.name, savedAt: Date.now() }, KEY));
   } catch {
-    return [];
+    /* best-effort */
   }
 }
 
-export async function saveFolderCache(folderName, leanRecords) {
+export async function loadDirHandle() {
   try {
-    await withStore('readwrite', (store) => store.put(leanRecords, folderName));
+    const rec = await withStore('readonly', (store) => store.get(KEY));
+    return rec?.handle ? rec : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearDirHandle() {
+  try {
+    await withStore('readwrite', (store) => store.delete(KEY));
   } catch {
     /* best-effort */
   }

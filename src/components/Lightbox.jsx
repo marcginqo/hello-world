@@ -18,6 +18,18 @@ export default function Lightbox({
   onAddTag, onRemoveTag, onClose, onPrev, onNext, onSelectTag,
 }) {
   const [draft, setDraft] = useState('');
+  // Full-size src may be a plain path (bundled index) or resolved lazily from
+  // disk via getSrc() (folder-scanned library). Fall back to the thumb.
+  const [fullSrc, setFullSrc] = useState(photo.src || photo.thumb || null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFullSrc(photo.src || photo.thumb || null);
+    if (!photo.src && typeof photo.getSrc === 'function') {
+      photo.getSrc().then((url) => { if (!cancelled && url) setFullSrc(url); }).catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [photo]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -45,7 +57,7 @@ export default function Lightbox({
           {index > 0 && (
             <button className="nav prev" onClick={onPrev} aria-label="Previous">‹</button>
           )}
-          <img src={photo.src} alt={photo.title || photo.fileName} />
+          <img src={fullSrc} alt={photo.title || photo.fileName} />
           {index < total - 1 && (
             <button className="nav next" onClick={onNext} aria-label="Next">›</button>
           )}
