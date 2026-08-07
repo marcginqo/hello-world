@@ -19,6 +19,12 @@ export default function App() {
   const { tags, addTag, removeTag, replaceAll } = useTags();
 
   useEffect(() => {
+    // Allow the index to be inlined (e.g. a self-contained single-file build)
+    // via window.__PHOTO_INDEX__; otherwise fetch it over HTTP.
+    if (typeof window !== 'undefined' && window.__PHOTO_INDEX__) {
+      setData(window.__PHOTO_INDEX__);
+      return;
+    }
     let cancelled = false;
     fetch(INDEX_URL)
       .then((r) => {

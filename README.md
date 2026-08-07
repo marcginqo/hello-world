@@ -122,6 +122,14 @@ Any consumer can read this file — the React app is just one example.
 - **Export / import tags** as JSON from the sidebar, so tags can be backed up or
   moved between machines.
 
+## Sharing a single-file build
+
+`npm run build:single` produces `photo-index-app.html` — one self-contained
+HTML file with the app, the index, and all images inlined as data URIs. It has
+no external dependencies, so you can email it, drop it on any static host, or
+open it directly in a browser. (Tags added in this mode live only in that
+browser and it always shows the photos that were baked in at build time.)
+
 ## Regenerating the sample photos
 
 The bundled samples are produced by a dev-only helper:

@@ -9,6 +9,7 @@
     "gen-samples": "node scripts/gen-samples.mjs",
     "dev": "vite",
     "build": "vite build",
+    "build:single": "vite build --config vite.artifact.config.js && node build-artifact.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^6.0.5",
     "piexifjs": "^1.0.6",
-    "vite": "^8.2.1"
+    "vite": "^8.2.1",
+    "vite-plugin-singlefile": "^2.3.3"
   }
 }
