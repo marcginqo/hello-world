@@ -143,6 +143,13 @@ no external dependencies, so you can email it, drop it on any static host, or
 open it directly in a browser. (Tags added in this mode live only in that
 browser and it always shows the photos that were baked in at build time.)
 
+## Desktop app (planned)
+
+Packaging this as a native macOS `.dmg` (via Electron) to hand to someone is
+feasible but not yet built. The researched approach — including the Gatekeeper
+and "must build on a Mac" caveats — is written up in
+[docs/DESKTOP-APP.md](docs/DESKTOP-APP.md).
+
 ## Regenerating the sample photos
 
 The bundled samples are produced by a dev-only helper:
