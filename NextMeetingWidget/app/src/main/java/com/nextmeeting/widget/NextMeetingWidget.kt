@@ -118,7 +118,7 @@ class NextMeetingWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.label, context.getString(R.string.app_name))
                 v.setTextViewText(R.id.title, context.getString(R.string.needs_permission))
                 v.setViewVisibility(R.id.when_line, View.GONE)
-                v.setViewVisibility(R.id.notes, View.GONE)
+                v.setViewVisibility(R.id.notes, View.INVISIBLE)
                 v.setViewVisibility(R.id.relative, View.GONE)
                 v.setViewVisibility(R.id.countdown, View.GONE)
                 v.setTextViewText(R.id.join, context.getString(R.string.grant_access))
@@ -132,7 +132,7 @@ class NextMeetingWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.label, context.getString(R.string.label_next))
                 v.setTextViewText(R.id.title, context.getString(R.string.no_meetings))
                 v.setViewVisibility(R.id.when_line, View.GONE)
-                v.setViewVisibility(R.id.notes, View.GONE)
+                v.setViewVisibility(R.id.notes, View.INVISIBLE)
                 v.setViewVisibility(R.id.relative, View.GONE)
                 v.setViewVisibility(R.id.countdown, View.GONE)
                 v.setViewVisibility(R.id.join, View.GONE)
@@ -175,7 +175,7 @@ class NextMeetingWidget : AppWidgetProvider() {
             }
             val notes = brief.notes.take(maxNotes)
             if (notes.isEmpty()) {
-                v.setViewVisibility(R.id.notes, View.GONE)
+                v.setViewVisibility(R.id.notes, View.INVISIBLE)
             } else {
                 v.setViewVisibility(R.id.notes, View.VISIBLE)
                 v.setTextViewText(R.id.notes, notes.joinToString("\n") { "•  $it" })

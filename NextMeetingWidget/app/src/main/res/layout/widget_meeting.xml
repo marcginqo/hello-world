@@ -87,12 +87,6 @@
         android:textColor="@color/widget_text"
         android:textSize="13sp" />
 
-    <!-- Fills leftover space when notes are hidden so the button stays at the bottom. -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="0.001" />
-
     <Button
         android:id="@+id/join"
         android:layout_width="match_parent"
