@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Next Meeting</string>
+    <string name="widget_name">Next meeting</string>
+    <string name="widget_description">Your next meeting, what to know before it, and a one-tap Join button.</string>
+
+    <string name="label_next">Next meeting</string>
+    <string name="label_now">Happening now</string>
+    <string name="no_meetings">No more meetings in the next 7 days</string>
+    <string name="needs_permission">Connect your calendar to see your next meeting</string>
+    <string name="grant_access">Allow calendar access</string>
+    <string name="join_service">Join %1$s</string>
+    <string name="join_generic">Join call</string>
+    <string name="open_event">Open in calendar</string>
+
+    <string name="setup_needs_permission">This widget reads the calendars already synced to your phone (Google, Outlook/Exchange and others) to show your next meeting. Nothing leaves your device.</string>
+    <string name="setup_ready">You\'re all set.\n\nLong-press your home screen → Widgets → Next Meeting, and drag it where you want it. Resize it taller to see more of what you need to know.</string>
+    <string name="done">Done</string>
+
+    <string name="preview_label">NEXT MEETING · in 12 min</string>
+    <string name="preview_title">Q1 roadmap review</string>
+    <string name="preview_when">Today · 10:30 – 11:15</string>
+    <string name="preview_notes">•  You haven\'t RSVP\'d yet\n•  With Priya, Sam, Lena +4\n•  Finalize launch dates for the mobile app\n•  2 linked docs in the invite</string>
+    <string name="preview_join">Join Meet</string>
+</resources>
