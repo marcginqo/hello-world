@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings as AndroidSettings
+import androidx.core.net.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -36,6 +37,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -43,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,25 +66,33 @@ import app.nextrace.calendar.ReminderGroup
 import app.nextrace.calendar.Schedule
 import app.nextrace.data.CalendarRepository
 import app.nextrace.data.CalendarState
+import app.nextrace.data.F1Repository
+import app.nextrace.data.F1State
 import app.nextrace.data.RefreshWorker
 import app.nextrace.data.ReminderSettings
 import app.nextrace.data.Settings
 import app.nextrace.data.refreshAll
+import app.nextrace.data.refreshF1
 import app.nextrace.reminders.ReminderScheduler
 import app.nextrace.widget.Colors
 import app.nextrace.widget.NextRaceWidgetReceiver
 import app.nextrace.widget.formatSession
 import app.nextrace.widget.formatWeekend
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 
 class MainActivity : ComponentActivity() {
+    private var tab by mutableIntStateOf(TAB_NEXT)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ReminderScheduler.createChannel(this)
         RefreshWorker.schedule(this)
+        tab = savedInstanceState?.getInt(TAB) ?: intent.getIntExtra(TAB, TAB_NEXT)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -89,13 +102,89 @@ class MainActivity : ComponentActivity() {
                     surface = Colors.Panel,
                     onSurface = Color.White,
                 ),
-            ) { Home() }
+            ) { Home(tab) { tab = it } }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasExtra(TAB)) tab = intent.getIntExtra(TAB, TAB_NEXT)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(TAB, tab)
+    }
+
+    companion object {
+        private const val TAB = "tab"
+        const val TAB_NEXT = 0
+        const val TAB_RESULTS = 1
+        const val TAB_STANDINGS = 2
+        const val TAB_NEWS = 3
+
+        /** Opens the app on one of its tabs; each tab gets its own address so widget taps don't mix. */
+        fun openTab(context: Context, tab: Int): Intent =
+            Intent(context, MainActivity::class.java)
+                .setData("nextrace://tab/$tab".toUri())
+                .putExtra(TAB, tab)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    }
+}
+
+private val TABS = listOf("Next race", "Results", "Standings", "News")
+
+@Composable
+private fun Home(tab: Int, onTab: (Int) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var f1 by remember { mutableStateOf<F1State?>(null) }
+    var photos by remember { mutableStateOf<Map<String, ImageBitmap>>(emptyMap()) }
+    var f1Loading by remember { mutableStateOf(false) }
+
+    fun loadF1(force: Boolean) = scope.launch {
+        f1Loading = true
+        if (f1 == null) f1 = withContext(Dispatchers.IO) { F1Repository.cached(context) }
+        val fresh = refreshF1(context, force)
+        f1 = fresh
+        photos = withContext(Dispatchers.IO) { loadPhotos(context, fresh) }
+        f1Loading = false
+    }
+
+    LifecycleResumeEffect(Unit) {
+        loadF1(force = false)
+        onPauseOrDispose { }
+    }
+
+    Column(Modifier.fillMaxSize().background(Colors.Asphalt).statusBarsPadding()) {
+        PrimaryScrollableTabRow(
+            selectedTabIndex = tab,
+            containerColor = Colors.Asphalt,
+            contentColor = Color.White,
+            edgePadding = 8.dp,
+        ) {
+            TABS.forEachIndexed { i, title ->
+                Tab(
+                    selected = tab == i,
+                    onClick = { onTab(i) },
+                    text = { Text(title, fontSize = 15.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
+                    selectedContentColor = Color.White,
+                    unselectedContentColor = Colors.Soft,
+                )
+            }
+        }
+        val state = f1
+        when (tab) {
+            MainActivity.TAB_NEXT -> NextRaceTab()
+            MainActivity.TAB_RESULTS -> ResultsTab(state, photos, f1Loading) { loadF1(force = true) }
+            MainActivity.TAB_STANDINGS -> StandingsTab(state, photos, f1Loading) { loadF1(force = true) }
+            else -> NewsTab(state, f1Loading) { loadF1(force = true) }
         }
     }
 }
 
 @Composable
-private fun Home() {
+private fun NextRaceTab() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var calendar by remember { mutableStateOf(CalendarRepository.cached(context)) }
@@ -130,11 +219,9 @@ private fun Home() {
             .fillMaxSize()
             .background(Colors.Asphalt)
             .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Next race", color = Colors.Soft, fontSize = 15.sp)
         if (next != null) NextRaceCard(next, now)
         else if (calendar.updatedAt == null) {
             Text("Loading the calendar…", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -172,7 +259,7 @@ private fun Home() {
             )
         }
 
-        Button(onClick = { pinWidget(context) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        Button(onClick = { pinWidget(context, NextRaceWidgetReceiver::class.java) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
             Text("Add the widget to the home screen", fontSize = 16.sp)
         }
         Text(
@@ -321,7 +408,7 @@ private fun LaterRaces(races: List<Race>) {
 }
 
 @Composable
-private fun Panel(content: @Composable () -> Unit) {
+internal fun Panel(content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Colors.Panel),
         shape = RoundedCornerShape(20.dp),
@@ -331,7 +418,7 @@ private fun Panel(content: @Composable () -> Unit) {
     }
 }
 
-private fun ago(t: Instant, now: Instant): String {
+internal fun ago(t: Instant, now: Instant): String {
     val m = Duration.between(t, now).toMinutes().coerceAtLeast(0)
     return when {
         m < 1 -> "just now"
@@ -341,9 +428,9 @@ private fun ago(t: Instant, now: Instant): String {
     }
 }
 
-private fun pinWidget(context: Context) {
+internal fun pinWidget(context: Context, receiver: Class<*>) {
     val manager = AppWidgetManager.getInstance(context)
     if (manager.isRequestPinAppWidgetSupported) {
-        manager.requestPinAppWidget(ComponentName(context, NextRaceWidgetReceiver::class.java), null, null)
+        manager.requestPinAppWidget(ComponentName(context, receiver), null, null)
     }
 }

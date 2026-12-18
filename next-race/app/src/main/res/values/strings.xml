@@ -3,4 +3,8 @@
     <string name="app_name">Next Race</string>
     <string name="widget_name">Next Race</string>
     <string name="widget_description">The next Grand Prix with every session in your time zone and a countdown.</string>
+    <string name="results_widget_name">F1 results &amp; news</string>
+    <string name="results_widget_description">The podium of the last Grand Prix with driver photos, and the latest F1 headlines.</string>
+    <string name="standings_widget_name">F1 standings</string>
+    <string name="standings_widget_description">The drivers\' and teams\' championship. Tap to switch between them.</string>
 </resources>

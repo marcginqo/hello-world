@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The calendar comes from api.jolpi.ca -->
+    <!-- Calendar, results and standings from api.jolpi.ca; news from formula1.com; photos from Wikipedia -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Session reminders -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -34,6 +34,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_race_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ResultsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/results_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/results_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.StandingsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/standings_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/standings_widget_info" />
         </receiver>
 
         <receiver

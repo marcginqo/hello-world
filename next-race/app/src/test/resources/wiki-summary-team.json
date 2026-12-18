@@ -1,0 +1,9 @@
+{
+ "type": "standard",
+ "title": "Red Bull Racing",
+ "thumbnail": {
+  "source": "https://thumb.wikimedia.org/wikipedia/en/thumb/f/fa/Red_Bull_Racing_Logo_2026.svg/330px-Red_Bull_Racing_Logo_2026.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+  "width": 330,
+  "height": 150
+ }
+}

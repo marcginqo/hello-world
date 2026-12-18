@@ -14,8 +14,8 @@ android {
         applicationId = "app.nextrace"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // Android's standard debug key (public passwords), shared so that builds from
