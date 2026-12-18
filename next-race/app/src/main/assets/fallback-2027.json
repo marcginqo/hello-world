@@ -1,5 +1,5 @@
 {
- "_source": "Race days from the 2027 calendar Formula 1 announced on 16 September 2026, as listed on Wikipedia (2027 Formula One World Championship, read 18 December 2026). Session times were not published yet. Used only until api.jolpi.ca has the 2027 season. Provisional and SprintWeekend are this app's own fields.",
+ "_source": "2027 calendar as published by Formula 1: race order and session start times (UTC) from the race pages on formula1.com/en/racing/2027, read 18 December 2026, and checked against Wikipedia's 2027 season page. Used only until api.jolpi.ca has the 2027 season.",
  "MRData": {
   "series": "f1",
   "total": "24",
@@ -18,9 +18,24 @@
        "country": "Bahrain"
       }
      },
+     "FirstPractice": {
+      "date": "2027-03-12",
+      "time": "11:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-03-12",
+      "time": "15:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-03-13",
+      "time": "12:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-03-13",
+      "time": "16:00:00Z"
+     },
      "date": "2027-03-14",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "15:00:00Z"
     },
     {
      "season": "2027",
@@ -34,8 +49,24 @@
        "country": "Saudi Arabia"
       }
      },
+     "FirstPractice": {
+      "date": "2027-03-19",
+      "time": "13:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-03-19",
+      "time": "17:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-03-20",
+      "time": "13:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-03-20",
+      "time": "17:00:00Z"
+     },
      "date": "2027-03-21",
-     "Provisional": true
+     "time": "18:00:00Z"
     },
     {
      "season": "2027",
@@ -49,9 +80,24 @@
        "country": "Australia"
       }
      },
+     "FirstPractice": {
+      "date": "2027-04-02",
+      "time": "01:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-04-02",
+      "time": "05:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-04-03",
+      "time": "01:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-04-03",
+      "time": "05:00:00Z"
+     },
      "date": "2027-04-04",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "05:00:00Z"
     },
     {
      "season": "2027",
@@ -65,9 +111,24 @@
        "country": "Japan"
       }
      },
+     "FirstPractice": {
+      "date": "2027-04-09",
+      "time": "02:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-04-09",
+      "time": "06:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-04-10",
+      "time": "02:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-04-10",
+      "time": "06:00:00Z"
+     },
      "date": "2027-04-11",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "06:00:00Z"
     },
     {
      "season": "2027",
@@ -81,8 +142,24 @@
        "country": "China"
       }
      },
+     "FirstPractice": {
+      "date": "2027-04-16",
+      "time": "05:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-04-16",
+      "time": "09:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-04-17",
+      "time": "04:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-04-17",
+      "time": "08:00:00Z"
+     },
      "date": "2027-04-18",
-     "Provisional": true
+     "time": "07:00:00Z"
     },
     {
      "season": "2027",
@@ -96,8 +173,24 @@
        "country": "USA"
       }
      },
+     "FirstPractice": {
+      "date": "2027-04-30",
+      "time": "17:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-04-30",
+      "time": "21:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-05-01",
+      "time": "16:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-05-01",
+      "time": "20:00:00Z"
+     },
      "date": "2027-05-02",
-     "Provisional": true
+     "time": "20:00:00Z"
     },
     {
      "season": "2027",
@@ -111,9 +204,24 @@
        "country": "Canada"
       }
      },
+     "FirstPractice": {
+      "date": "2027-05-21",
+      "time": "16:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-05-21",
+      "time": "20:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-05-22",
+      "time": "16:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-05-22",
+      "time": "20:00:00Z"
+     },
      "date": "2027-05-23",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "19:00:00Z"
     },
     {
      "season": "2027",
@@ -127,9 +235,24 @@
        "country": "Monaco"
       }
      },
+     "FirstPractice": {
+      "date": "2027-06-04",
+      "time": "10:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-06-04",
+      "time": "14:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-06-05",
+      "time": "10:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-06-05",
+      "time": "14:00:00Z"
+     },
      "date": "2027-06-06",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "13:00:00Z"
     },
     {
      "season": "2027",
@@ -143,8 +266,24 @@
        "country": "Portugal"
       }
      },
+     "FirstPractice": {
+      "date": "2027-06-18",
+      "time": "12:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-06-18",
+      "time": "16:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-06-19",
+      "time": "11:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-06-19",
+      "time": "15:00:00Z"
+     },
      "date": "2027-06-20",
-     "Provisional": true
+     "time": "14:00:00Z"
     },
     {
      "season": "2027",
@@ -158,9 +297,24 @@
        "country": "UK"
       }
      },
+     "FirstPractice": {
+      "date": "2027-07-02",
+      "time": "11:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-07-02",
+      "time": "15:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-07-03",
+      "time": "11:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-07-03",
+      "time": "15:00:00Z"
+     },
      "date": "2027-07-04",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "14:00:00Z"
     },
     {
      "season": "2027",
@@ -174,8 +328,24 @@
        "country": "Austria"
       }
      },
+     "FirstPractice": {
+      "date": "2027-07-09",
+      "time": "11:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-07-09",
+      "time": "15:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-07-10",
+      "time": "10:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-07-10",
+      "time": "14:00:00Z"
+     },
      "date": "2027-07-11",
-     "Provisional": true
+     "time": "13:00:00Z"
     },
     {
      "season": "2027",
@@ -189,8 +359,24 @@
        "country": "Belgium"
       }
      },
+     "FirstPractice": {
+      "date": "2027-07-23",
+      "time": "11:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-07-23",
+      "time": "15:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-07-24",
+      "time": "10:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-07-24",
+      "time": "14:00:00Z"
+     },
      "date": "2027-07-25",
-     "Provisional": true
+     "time": "13:00:00Z"
     },
     {
      "season": "2027",
@@ -204,8 +390,24 @@
        "country": "Hungary"
       }
      },
+     "FirstPractice": {
+      "date": "2027-07-30",
+      "time": "11:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-07-30",
+      "time": "15:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-07-31",
+      "time": "10:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-07-31",
+      "time": "14:00:00Z"
+     },
      "date": "2027-08-01",
-     "Provisional": true
+     "time": "13:00:00Z"
     },
     {
      "season": "2027",
@@ -219,9 +421,24 @@
        "country": "Italy"
       }
      },
+     "FirstPractice": {
+      "date": "2027-09-03",
+      "time": "10:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-09-03",
+      "time": "14:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-09-04",
+      "time": "10:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-09-04",
+      "time": "14:00:00Z"
+     },
      "date": "2027-09-05",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "13:00:00Z"
     },
     {
      "season": "2027",
@@ -235,8 +452,24 @@
        "country": "Spain"
       }
      },
+     "FirstPractice": {
+      "date": "2027-09-10",
+      "time": "11:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-09-10",
+      "time": "15:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-09-11",
+      "time": "10:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-09-11",
+      "time": "14:00:00Z"
+     },
      "date": "2027-09-12",
-     "Provisional": true
+     "time": "13:00:00Z"
     },
     {
      "season": "2027",
@@ -250,8 +483,24 @@
        "country": "Azerbaijan"
       }
      },
+     "FirstPractice": {
+      "date": "2027-09-24",
+      "time": "08:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-09-24",
+      "time": "12:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-09-25",
+      "time": "08:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-09-25",
+      "time": "12:00:00Z"
+     },
      "date": "2027-09-26",
-     "Provisional": true
+     "time": "11:00:00Z"
     },
     {
      "season": "2027",
@@ -265,8 +514,24 @@
        "country": "Turkey"
       }
      },
+     "FirstPractice": {
+      "date": "2027-10-01",
+      "time": "10:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-10-01",
+      "time": "14:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-10-02",
+      "time": "09:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-10-02",
+      "time": "13:00:00Z"
+     },
      "date": "2027-10-03",
-     "Provisional": true
+     "time": "12:00:00Z"
     },
     {
      "season": "2027",
@@ -280,8 +545,24 @@
        "country": "Singapore"
       }
      },
+     "FirstPractice": {
+      "date": "2027-10-08",
+      "time": "09:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-10-08",
+      "time": "13:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-10-09",
+      "time": "09:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-10-09",
+      "time": "13:00:00Z"
+     },
      "date": "2027-10-10",
-     "Provisional": true
+     "time": "12:00:00Z"
     },
     {
      "season": "2027",
@@ -295,8 +576,24 @@
        "country": "USA"
       }
      },
+     "FirstPractice": {
+      "date": "2027-10-22",
+      "time": "17:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-10-22",
+      "time": "21:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-10-23",
+      "time": "17:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-10-23",
+      "time": "21:00:00Z"
+     },
      "date": "2027-10-24",
-     "Provisional": true
+     "time": "20:00:00Z"
     },
     {
      "season": "2027",
@@ -310,8 +607,24 @@
        "country": "Mexico"
       }
      },
+     "FirstPractice": {
+      "date": "2027-10-29",
+      "time": "17:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-10-29",
+      "time": "21:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-10-30",
+      "time": "17:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-10-30",
+      "time": "21:00:00Z"
+     },
      "date": "2027-10-31",
-     "Provisional": true
+     "time": "20:00:00Z"
     },
     {
      "season": "2027",
@@ -325,9 +638,24 @@
        "country": "Brazil"
       }
      },
+     "FirstPractice": {
+      "date": "2027-11-05",
+      "time": "14:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-11-05",
+      "time": "18:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-11-06",
+      "time": "14:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-11-06",
+      "time": "18:00:00Z"
+     },
      "date": "2027-11-07",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "17:00:00Z"
     },
     {
      "season": "2027",
@@ -341,8 +669,24 @@
        "country": "USA"
       }
      },
-     "date": "2027-11-20",
-     "Provisional": true
+     "FirstPractice": {
+      "date": "2027-11-19",
+      "time": "00:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2027-11-19",
+      "time": "04:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2027-11-20",
+      "time": "00:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-11-20",
+      "time": "04:00:00Z"
+     },
+     "date": "2027-11-21",
+     "time": "04:00:00Z"
     },
     {
      "season": "2027",
@@ -356,9 +700,24 @@
        "country": "Qatar"
       }
      },
+     "FirstPractice": {
+      "date": "2027-12-03",
+      "time": "13:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-12-03",
+      "time": "17:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-12-04",
+      "time": "14:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-12-04",
+      "time": "18:00:00Z"
+     },
      "date": "2027-12-05",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "16:00:00Z"
     },
     {
      "season": "2027",
@@ -372,9 +731,24 @@
        "country": "UAE"
       }
      },
+     "FirstPractice": {
+      "date": "2027-12-10",
+      "time": "09:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2027-12-10",
+      "time": "13:30:00Z"
+     },
+     "Sprint": {
+      "date": "2027-12-11",
+      "time": "10:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2027-12-11",
+      "time": "14:00:00Z"
+     },
      "date": "2027-12-12",
-     "Provisional": true,
-     "SprintWeekend": true
+     "time": "13:00:00Z"
     }
    ]
   }

@@ -35,11 +35,12 @@ and next season's calendars at most every 12 hours and keeps a copy on the phone
 widget also works offline. The countdown is redrawn every 30 minutes and whenever a reminder fires.
 
 Between seasons, Jolpica can lag behind the official announcement. For that gap the app has a
-built-in 2027 calendar (`app/src/main/assets/fallback-2027.json`): the 24 race days and 10 sprint
-weekends Formula 1 announced on 16 September 2026, taken from Wikipedia's 2027 season page on
-18 December 2026. It has race days only, because session times weren't published yet, so the
-widget counts down in days and no reminders are set from it. As soon as Jolpica has the 2027
-season, its data replaces the fallback, session times and reminders included.
+built-in 2027 calendar (`app/src/main/assets/fallback-2027.json`): all 24 rounds, 10 sprint
+weekends and 120 sessions with their start times, taken from formula1.com's 2027 race pages on
+18 December 2026 and checked against Wikipedia's 2027 season page. Times are stored in UTC, so the
+Las Vegas race (Saturday 20:00 local) is on Sunday's date in the file. The widget counts down to each
+session and reminders work from it. As soon as Jolpica has the 2027 season, its data replaces the
+fallback, so any later timetable changes come through.
 
 Next Race is an unofficial fan app. It needs internet access only to download the calendar,
 and has no account or tracking.
