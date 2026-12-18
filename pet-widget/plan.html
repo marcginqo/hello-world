@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pet widget</title>
-<meta name="claude:search" content="A plan and interactive mock-up for an Android home-screen widget with a pet whose mood follows the owner's steps, screen time and the time of day. Sliders change the inputs and a cartoon of a shaggy cream dog reacts in a phone mock-up; a real photo of a pet can be used instead, with mood effects on top. Below it, the build plan: moods, data sources, mood photos and milestones for a Jetpack Glance app. Like a Tamagotchi or virtual pet widget.">
+<meta name="claude:search" content="A plan and interactive mock-up for an Android home-screen widget with a pet whose mood follows the owner's steps, screen time and the time of day. Sliders change the inputs and a cartoon of a curly cream dog reacts in a phone mock-up; a real photo of a pet can be used instead, with mood effects on top. Below it, the build plan: moods, data sources, mood photos and milestones for a Jetpack Glance app. Like a Tamagotchi or virtual pet widget.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=Outfit:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -172,7 +172,7 @@ input[type=text]{font:16px Outfit,sans-serif;min-height:44px;padding:0 12px;bord
   </div>
   <div>
    <h3>Or a cartoon of your pet</h3>
-   <p>The cartoon pup above is drawn from Boeddha's photo: the shaggy cream coat, apricot-tinted floppy ears, the fringe over dark brown eyes, the big black nose and the tan-tinged beard. In the app it becomes a set of vector drawings, one pose per mood.</p>
+   <p>The cartoon pup above is drawn from Boeddha's photo: the tight cream curls, the curly topknot, the warm apricot ears, dark round eyes and a short muzzle with a small black nose. In the app it becomes a set of vector drawings, one pose per mood.</p>
    <h3>What the app needs from you</h3>
    <ul>
     <li>Up to six photos, one per mood (optional)</li>
@@ -208,37 +208,39 @@ const MOUTH={
  flat:`<path d="M91 107H109" stroke="${DK}" stroke-width="3" stroke-linecap="round"/>`,
  frown:`<path d="M90 111 Q100 103 110 111" stroke="${DK}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
  sleep:`<path d="M95 106 Q100 109 105 106" stroke="${DK}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`};
-// shaggy outline: an ellipse with soft bumps, for the fluffy coat
+// fluffy outline: an ellipse with soft bumps
 const shag=(cx,cy,rx,ry,n,k)=>{let d='';for(let i=0;i<=n;i++){const t=i/n*2*Math.PI,x=(cx+rx*Math.cos(t)).toFixed(1),y=(cy+ry*Math.sin(t)).toFixed(1);if(!i){d=`M${x} ${y}`;continue}const a=(i-.5)/n*2*Math.PI;d+=`Q${(cx+rx*(1+k)*Math.cos(a)).toFixed(1)} ${(cy+ry*(1+k)*Math.sin(a)).toFixed(1)} ${x} ${y}`}return d+'Z'};
-const P={tail:shag(152,146,11,25,10,.28),body:shag(100,156,45,36,18,.1),chest:shag(100,138,26,22,12,.15),
- pawL:shag(82,186,15,8,10,.22),pawR:shag(118,186,15,8,10,.22),earL:shag(57,98,16,33,12,.16),earR:shag(143,98,16,33,12,.16),
- head:shag(100,78,44,40,22,.1),beard:shag(100,106,26,20,14,.16)};
-const DEFS=`<defs><linearGradient id="gFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7efe1"/><stop offset="1" stop-color="#d8c4a1"/></linearGradient><radialGradient id="gHead" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="#fdf8ee"/><stop offset="1" stop-color="#dfcdab"/></radialGradient><linearGradient id="gCream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffbf3"/><stop offset="1" stop-color="#eadcc2"/></linearGradient><linearGradient id="gEar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6cba2"/><stop offset="1" stop-color="#bf986a"/></linearGradient></defs>`;
+// little curl strokes scattered inside an ellipse, for the curly coat
+const curls=(cx,cy,rx,ry,n,col,seed)=>{let d='',s=seed;const r=()=>(s=(s*9301+49297)%233280)/233280;for(let i=0;i<n;i++){const a=r()*2*Math.PI,q=Math.sqrt(r())*.88;d+=`M${(cx+rx*q*Math.cos(a)).toFixed(1)} ${(cy+ry*q*Math.sin(a)).toFixed(1)}a3 3 0 1 1 3 3`}return `<path d="${d}" stroke="${col}" stroke-width="1.4" fill="none" stroke-linecap="round" opacity=".75"/>`};
+const P={tail:shag(152,148,12,22,14,.26),body:shag(100,156,45,36,26,.09),chest:shag(100,138,25,21,16,.14),
+ pawL:shag(82,186,15,8,12,.24),pawR:shag(118,186,15,8,12,.24),earL:shag(56,98,17,30,16,.2),earR:shag(144,98,17,30,16,.2),
+ head:shag(100,80,42,38,28,.08),top:shag(100,46,28,15,16,.26)};
+const C={body:curls(100,158,40,30,30,'#d6c19b',3),chest:curls(100,138,21,17,9,'#e0cfae',7),tail:curls(152,148,9,18,6,'#c99a63',5),
+ earL:curls(56,98,13,25,12,'#bd8650',11),earR:curls(144,98,13,25,12,'#bd8650',13),head:curls(100,62,34,12,12,'#e0d0b0',17),top:curls(100,45,24,11,12,'#e3d4b6',19)};
+const DEFS=`<defs><linearGradient id="gFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f0e2"/><stop offset="1" stop-color="#dcc8a4"/></linearGradient><radialGradient id="gHead" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="#fdf8ee"/><stop offset="1" stop-color="#e2d0ae"/></radialGradient><linearGradient id="gCream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffbf3"/><stop offset="1" stop-color="#ecdfc6"/></linearGradient><linearGradient id="gEar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efcf9f"/><stop offset="1" stop-color="#c8935c"/></linearGradient></defs>`;
 function dog(m){
  const tilt=m.id==='sleepy'?9:m.id==='loved'?-7:m.id==='sad'?4:0;
  const ear=m.id==='happy'||m.id==='loved'?-10:m.id==='sad'||m.id==='sleepy'?8:0;
  return `<svg viewBox="0 0 200 200" aria-hidden="true">${DEFS}
  <ellipse cx="100" cy="190" rx="62" ry="7" fill="#000" opacity=".15"/>
- <path class="tail" d="${P.tail}" fill="url(#gEar)"/>
+ <g class="tail"><path d="${P.tail}" fill="url(#gEar)"/>${C.tail}</g>
  <g class="dog">
- <path d="${P.body}" fill="url(#gFur)"/>
- <path d="${P.chest}" fill="url(#gCream)"/>
- <path d="M100 160V186M72 150q4 6 2 12M128 150q-4 6-2 12M86 124q-2 6 1 10M114 124q2 6-1 10" stroke="#ccb48c" stroke-width="2" fill="none" stroke-linecap="round"/>
+ <path d="${P.body}" fill="url(#gFur)"/>${C.body}
+ <path d="${P.chest}" fill="url(#gCream)"/>${C.chest}
+ <path d="M100 162V186" stroke="#cdb690" stroke-width="2" stroke-linecap="round"/>
  <path d="${P.pawL}" fill="url(#gCream)"/><path d="${P.pawR}" fill="url(#gCream)"/>
  <path d="M77 186v4M85 186v4M115 186v4M123 186v4" stroke="#cdb894" stroke-width="2" stroke-linecap="round"/>
  <g transform="rotate(${tilt} 100 110)">
-  <path transform="rotate(${ear} 62 66)" d="${P.earL}" fill="url(#gEar)"/>
-  <path transform="rotate(${-ear} 138 66)" d="${P.earR}" fill="url(#gEar)"/>
-  <path d="${P.head}" fill="url(#gHead)"/>
-  <path d="M60 70 Q66 52 72 64 Q78 50 86 64 Q93 48 100 62 Q107 48 114 64 Q122 50 128 64 Q134 52 140 70 Q132 40 100 38 Q68 40 60 70Z" fill="#fffdf7"/>
-  <path d="M76 46q4 8 2 14M100 42v12M124 46q-4 8-2 14" stroke="#e3d3b4" stroke-width="2" fill="none" stroke-linecap="round"/>
-  <path d="${P.beard}" fill="url(#gCream)"/>
-  <ellipse cx="100" cy="113" rx="13" ry="9" fill="#d6a978" opacity=".55"/>
-  <ellipse cx="88" cy="99" rx="7" ry="5" fill="#dcb68a" opacity=".45"/><ellipse cx="112" cy="99" rx="7" ry="5" fill="#dcb68a" opacity=".45"/>
-  ${m.blush?'<ellipse cx="68" cy="90" rx="8" ry="4.5" fill="#ff7aa2" opacity=".5"/><ellipse cx="132" cy="90" rx="8" ry="4.5" fill="#ff7aa2" opacity=".5"/>':''}
+  <g transform="rotate(${ear} 62 66)"><path d="${P.earL}" fill="url(#gEar)"/>${C.earL}</g>
+  <g transform="rotate(${-ear} 138 66)"><path d="${P.earR}" fill="url(#gEar)"/>${C.earR}</g>
+  <path d="${P.head}" fill="url(#gHead)"/>${C.head}
+  <path d="${P.top}" fill="#fffaf1"/>${C.top}
+  <ellipse cx="84" cy="85" rx="6" ry="4" fill="#e6c08f" opacity=".45"/><ellipse cx="116" cy="85" rx="6" ry="4" fill="#e6c08f" opacity=".45"/>
+  <ellipse cx="100" cy="101" rx="20" ry="15" fill="url(#gCream)"/>
+  ${m.blush?'<ellipse cx="70" cy="92" rx="8" ry="4.5" fill="#ff7aa2" opacity=".5"/><ellipse cx="130" cy="92" rx="8" ry="4.5" fill="#ff7aa2" opacity=".5"/>':''}
   ${EYES[m.eyes]}
-  <path d="M88 89 C88 81 112 81 112 89 C112 97 105 101 100 101 C95 101 88 97 88 89Z" fill="${DK}"/>
-  <ellipse cx="94" cy="85.5" rx="5" ry="2.2" fill="#fff" opacity=".45"/>
+  <path d="M92 92 C92 86 108 86 108 92 C108 98 103 101 100 101 C97 101 92 98 92 92Z" fill="${DK}"/>
+  <ellipse cx="96.5" cy="89.5" rx="3.5" ry="1.6" fill="#fff" opacity=".45"/>
   <path d="M100 101V104" stroke="${DK}" stroke-width="2.5" stroke-linecap="round"/>
   ${MOUTH[m.mouth]}
  </g></g></svg>`;}
