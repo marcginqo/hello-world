@@ -108,7 +108,7 @@ input[type=text]{font:16px Outfit,sans-serif;min-height:44px;padding:0 12px;bord
     <label for="screen">Screen time <input type="range" id="screen" min="0" max="8" step="0.25" value="2.5"><output id="screenO"></output></label>
     <label for="hour">Time of day <input type="range" id="hour" min="0" max="23.75" step="0.25" value="15"><output id="hourO"></output></label>
     <div class="row">
-     <input type="text" id="pname" value="Biscuit" aria-label="Pet name" maxlength="14">
+     <input type="text" id="pname" value="Boeddha" aria-label="Pet name" maxlength="14">
      <label class="file" for="photo">Use a pet photo<input type="file" id="photo" accept="image/*"></label>
      <button class="b alt" id="reset" type="button">Back to the drawing</button>
     </div>
@@ -123,7 +123,7 @@ input[type=text]{font:16px Outfit,sans-serif;min-height:44px;padding:0 12px;bord
     <button class="widget" id="widget" type="button" aria-label="Pet the pet">
      <div class="scene" id="scene"></div>
      <div>
-      <p class="name" id="nameT">Biscuit</p>
+      <p class="name" id="nameT">Boeddha</p>
       <p class="say" id="sayT"></p>
       <div class="meter"><i id="bar"></i></div>
       <div class="mini"><span id="stepT"></span><span>goal 8k</span></div>
@@ -172,7 +172,7 @@ input[type=text]{font:16px Outfit,sans-serif;min-height:44px;padding:0 12px;bord
   </div>
   <div>
    <h3>Or a cartoon of your pet</h3>
-   <p>The cartoon pup above is drawn from your dog's photo: the shaggy cream coat, apricot-tinted floppy ears, the fringe over dark brown eyes, the big black nose and the tan-tinged beard. In the app it becomes a set of vector drawings, one pose per mood.</p>
+   <p>The cartoon pup above is drawn from Boeddha's photo: the shaggy cream coat, apricot-tinted floppy ears, the fringe over dark brown eyes, the big black nose and the tan-tinged beard. In the app it becomes a set of vector drawings, one pose per mood.</p>
    <h3>What the app needs from you</h3>
    <ul>
     <li>Up to six photos, one per mood (optional)</li>
@@ -250,7 +250,7 @@ const MOODS=[
  {id:'bored',label:'Bored',when:'Over 4 hours of screen time',say:'Put the phone down and play?',eyes:'side',mouth:'flat',fx:'…',sky:'#d9d3e8'},
  {id:'sad',label:'Restless',when:'Under 2,000 steps after 14:00',say:'Walkies? Pleeease?',eyes:'sad',mouth:'frown',fx:'?',sky:'#c6d8e6'},
  {id:'content',label:'Content',when:'Anything else',say:'Just hanging out.',eyes:'open',mouth:'smile',fx:'',sky:'#bfe9ff'}];
-const st={steps:6250,screen:2.5,hour:15,name:'Biscuit',photo:null,petAt:-1e9};
+const st={steps:6250,screen:2.5,hour:15,name:'Boeddha',photo:null,petAt:-1e9};
 
 function moodFor(s){
  const h=s.hour;
