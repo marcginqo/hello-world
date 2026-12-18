@@ -14,8 +14,8 @@ android {
         applicationId = "app.boeddha.pet"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // A shared debug key, so builds from any machine or from GitHub install over each other.

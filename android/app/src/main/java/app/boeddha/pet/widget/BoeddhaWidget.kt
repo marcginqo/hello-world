@@ -44,6 +44,7 @@ import app.boeddha.pet.data.PetState
 import app.boeddha.pet.data.PetStore
 import app.boeddha.pet.data.RefreshWorker
 import app.boeddha.pet.mood.Mood
+import app.boeddha.pet.mood.MoodEngine
 import app.boeddha.pet.mood.Palette
 import app.boeddha.pet.mood.drawable
 import app.boeddha.pet.mood.sky
@@ -51,7 +52,7 @@ import java.text.NumberFormat
 
 class BoeddhaWidget : GlanceAppWidget() {
 
-    override val sizeMode = SizeMode.Responsive(setOf(SMALL, WIDE))
+    override val sizeMode = SizeMode.Responsive(setOf(SMALL, WIDE, WIDE_TALL))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val state = PetStore.read(context)
@@ -63,6 +64,7 @@ class BoeddhaWidget : GlanceAppWidget() {
     companion object {
         val SMALL = DpSize(110.dp, 110.dp)
         val WIDE = DpSize(250.dp, 110.dp)
+        val WIDE_TALL = DpSize(250.dp, 150.dp)
     }
 }
 
@@ -154,6 +156,9 @@ private fun Scene(mood: Mood, night: Boolean, modifier: GlanceModifier) {
 @Composable
 private fun Details(state: PetState, mood: Mood) {
     val steps = state.stepsToday
+    val screen = state.screenToday
+    // In the shortest wide size the message gets one line, to leave room for screen time.
+    val compact = LocalSize.current.height < BoeddhaWidget.WIDE_TALL.height
     Column(modifier = GlanceModifier.fillMaxWidth()) {
         Text(
             text = state.name,
@@ -164,8 +169,8 @@ private fun Details(state: PetState, mood: Mood) {
         Text(
             text = mood.message,
             style = TextStyle(color = color(Palette.Soft), fontSize = 14.sp),
-            maxLines = 2,
-            modifier = GlanceModifier.padding(top = 2.dp, bottom = 8.dp),
+            maxLines = if (compact) 1 else 2,
+            modifier = GlanceModifier.padding(top = 2.dp, bottom = if (compact) 6.dp else 8.dp),
         )
         LinearProgressIndicator(
             progress = ((steps ?: 0).toFloat() / state.stepGoal).coerceIn(0f, 1f),
@@ -179,5 +184,27 @@ private fun Details(state: PetState, mood: Mood) {
             style = TextStyle(color = color(Palette.Soft), fontSize = 12.sp),
             modifier = GlanceModifier.padding(top = 4.dp),
         )
+        // Shown once usage access is on; pink past the 4 hours that make Boeddha bored.
+        if (screen != null) {
+            Text(
+                text = "Screen time ${screenTimeText(screen)}",
+                style = TextStyle(
+                    color = color(if (screen > MoodEngine.BORED_SCREEN_MINUTES) Palette.Pink else Palette.Soft),
+                    fontSize = 12.sp,
+                    fontWeight = if (screen > MoodEngine.BORED_SCREEN_MINUTES) FontWeight.Bold else FontWeight.Normal,
+                ),
+            )
+        }
+    }
+}
+
+/** "45 min", "2 h", "2 h 15 min". */
+internal fun screenTimeText(minutes: Int): String {
+    val h = minutes / 60
+    val m = minutes % 60
+    return when {
+        h == 0 -> "$m min"
+        m == 0 -> "$h h"
+        else -> "$h h $m min"
     }
 }

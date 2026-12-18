@@ -35,7 +35,7 @@ Tap the widget to pet Boeddha. Tap the name to open the app.
 ## How it works
 
 - **Widget:** Jetpack Glance. A small layout shows Boeddha and the mood;
-  a wide one adds the name, message and a step bar.
+  a wide one adds the name, message, a step bar and screen time (pink past 4 hours).
 - **Steps:** Health Connect, today's total only. On Android 15 and newer the app
   also asks to read in the background, so the widget stays current while the app is closed.
   Without that, steps update whenever you open the app.
