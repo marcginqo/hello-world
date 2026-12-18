@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Boeddha</string>
+    <string name="widget_name">Boeddha</string>
+    <string name="widget_description">Boeddha reacts to your steps, screen time and the time of day. Tap to pet.</string>
+</resources>
