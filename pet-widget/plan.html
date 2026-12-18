@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet widget</title>
+<meta name="claude:search" content="A plan and interactive mock-up for an Android home-screen widget with a pet whose mood follows the owner's steps, screen time and the time of day. Sliders change the inputs and a shaded illustrated dog reacts in a phone mock-up; a real photo of a pet can be used instead, with mood effects on top. Below it, the build plan: moods, data sources, mood photos and milestones for a Jetpack Glance app. Like a Tamagotchi or virtual pet widget.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fffaf0,#14112a);--ink:light-dark(#1b1530,#f4efff);--soft:light-dark(#5b5470,#b7aed0);
+--sky:light-dark(#8fd3ff,#232052);--sun:#ffd23f;--pink:#ff4f8b;--card:light-dark(#ffffff,#1e1a3a);--line:light-dark(#1b1530,#3b3466)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Outfit,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.name{font-family:Fredoka,Outfit,sans-serif;font-weight:600;line-height:1.05}
+h1{font-size:clamp(36px,5vw,52px);margin:0 0 10px}
+h2{font-size:clamp(26px,3.4vw,36px);margin:0 0 14px}
+h3{font-size:20px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--sky)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(20px,4vw,56px);align-items:center}
+@media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.lede{font-size:18px}
+.scroll{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0}
+.scroll a{color:var(--ink);background:var(--card);border:2px solid var(--line);padding:6px 12px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px}
+/* phone */
+.phone{justify-self:center;width:min(100%,380px);aspect-ratio:9/17;background:#1b1530;border-radius:44px;padding:12px;box-shadow:0 18px 0 -6px rgba(27,21,48,.25)}
+.screen{height:100%;border-radius:34px;overflow:hidden;position:relative;background:linear-gradient(#ffb38a,#ff7aa2);padding:44px 14px 14px;display:flex;flex-direction:column;gap:14px}
+.screen.night{background:linear-gradient(#1d1b4f,#4a2f7a)}
+.clock{color:#fff;font:600 46px/1 Outfit,sans-serif;text-align:center;text-shadow:0 2px 0 rgba(0,0,0,.15)}
+.clock small{display:block;font-size:14px;font-weight:400;margin-top:4px}
+.widget{background:rgba(255,250,240,.95);color:#1b1530;border-radius:26px;padding:12px;display:grid;grid-template-columns:124px minmax(0,1fr);gap:12px;align-items:center;cursor:pointer;border:0;font:inherit;text-align:left;width:100%}
+.widget:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+.scene{position:relative;width:124px;height:124px;border-radius:20px;background:linear-gradient(var(--scene,#bfe9ff) 70%,#8fd07f 70%);overflow:hidden}
+.scene.night{background:linear-gradient(#2b2a63 70%,#35594a 70%)}
+.scene svg{position:absolute;inset:4px 4px 0;width:calc(100% - 8px);height:calc(100% - 4px)}
+.scene img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.scene.m-sleepy img{filter:brightness(.55) saturate(.6)}
+.scene.m-bored img,.scene.m-sad img{filter:saturate(.45)}
+.scene .tint{position:absolute;inset:0;pointer-events:none}
+.scene.m-sleepy .tint{background:rgba(30,30,110,.35)}
+.fx{position:absolute;top:6px;right:9px;font:600 19px Fredoka,sans-serif;color:#1b1530;white-space:nowrap;text-shadow:0 1px 0 rgba(255,255,255,.6)}
+.scene.night .fx,.scene.photo .fx{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.name{font-size:21px;margin:0}
+.say{font-size:14px;line-height:1.3;margin:4px 0 8px;color:#3a3350}
+.meter{height:10px;border-radius:5px;background:#e8dfd0;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--pink)}
+.mini{display:flex;justify-content:space-between;font-size:13px;color:#5b5470;margin-top:4px}
+.apps{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:auto;padding:0 6px}
+.apps span{aspect-ratio:1;border-radius:16px;background:rgba(255,255,255,.35)}
+.small{display:flex;gap:14px}
+.w2{width:124px;background:rgba(255,250,240,.95);border-radius:26px;padding:8px;display:grid;justify-items:center;gap:4px}
+.w2 .scene{width:84px;height:84px;border-radius:16px}
+.w2 b{font:600 13px Fredoka,sans-serif;color:#1b1530}
+.ctl{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:18px;margin-top:18px;display:grid;gap:12px}
+.ctl label{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-weight:600;font-size:15px}
+.ctl output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--pink)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button.b,.file{font:600 15px Outfit,sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:2px solid var(--line);background:var(--sun);color:#1b1530;cursor:pointer;display:inline-flex;align-items:center;white-space:nowrap}
+button.b.alt{background:var(--card);color:var(--ink)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.file:focus-within,button.b:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+input[type=text]{font:16px Outfit,sans-serif;min-height:44px;padding:0 12px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);width:9em}
+.note{font-size:14px;color:var(--soft);margin:0}
+/* dog animation */
+.tail{transform-origin:140px 166px;animation:wag .5s ease-in-out infinite alternate}
+.m-happy .tail{animation-duration:.18s}
+.m-sleepy .tail,.m-sad .tail{animation:none}
+.dog{transform-origin:100px 190px;animation:breathe 2.4s ease-in-out infinite}
+@keyframes wag{from{transform:rotate(-8deg)}to{transform:rotate(10deg)}}
+@keyframes breathe{50%{transform:scaleY(1.025)}}
+/* moods */
+.moods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:640px){.moods{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mood{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:14px}
+.mood .scene{width:100%;height:auto;aspect-ratio:1;margin-bottom:10px}
+.mood p{font-size:15px;margin:0}
+.mood .when{font-weight:600;color:var(--pink)}
+.alt-band{background:var(--card)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:clamp(20px,3vw,40px)}
+.src{display:grid;gap:12px}
+.src div{border-left:6px solid var(--sun);padding-left:12px}
+.src b{display:block}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start;background:var(--card);border-radius:16px;padding:14px}
+.steps .wk{font:600 15px Fredoka,sans-serif;background:var(--pink);color:#fff;border-radius:10px;padding:6px 10px;white-space:nowrap}
+.steps p{margin:0;font-size:15.5px}
+.photo{background:var(--sun);color:#1b1530}
+.photo .note{color:#4a4030}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section class="band hero">
+ <div class="wrap">
+  <div>
+   <h1>Pet widget</h1>
+   <p class="lede">A pet that lives on your home screen. It gets excited when you walk, bored when you've been on your phone too long, and sleepy at night. Tap the widget to pet it. Use the illustrated pup, or photos of your own pet.</p>
+   <div class="ctl" id="ctl">
+    <label for="steps">Steps today <input type="range" id="steps" min="0" max="12000" step="250" value="6250"><output id="stepsO"></output></label>
+    <label for="screen">Screen time <input type="range" id="screen" min="0" max="8" step="0.25" value="2.5"><output id="screenO"></output></label>
+    <label for="hour">Time of day <input type="range" id="hour" min="0" max="23.75" step="0.25" value="15"><output id="hourO"></output></label>
+    <div class="row">
+     <input type="text" id="pname" value="Biscuit" aria-label="Pet name" maxlength="14">
+     <label class="file" for="photo">Use a pet photo<input type="file" id="photo" accept="image/*"></label>
+     <button class="b alt" id="reset" type="button">Back to the drawing</button>
+    </div>
+    <p class="note">Move the sliders and the pet reacts. A photo you choose stays in your browser.</p>
+   </div>
+   <nav class="scroll" aria-label="Sections"><a href="#moods">Moods</a><a href="#data">Data it reads</a><a href="#your-pet">Your own pet</a><a href="#build">Build plan</a></nav>
+  </div>
+
+  <div class="phone" aria-label="Phone home screen mock-up">
+   <div class="screen" id="screenEl">
+    <div class="clock"><span id="clockT">15:00</span><small>Friday 18 December</small></div>
+    <button class="widget" id="widget" type="button" aria-label="Pet the pet">
+     <div class="scene" id="scene"></div>
+     <div>
+      <p class="name" id="nameT">Biscuit</p>
+      <p class="say" id="sayT"></p>
+      <div class="meter"><i id="bar"></i></div>
+      <div class="mini"><span id="stepT"></span><span>goal 8k</span></div>
+     </div>
+    </button>
+    <div class="small">
+     <div class="w2"><div class="scene" id="sceneS"></div><b id="moodS"></b></div>
+     <div class="apps" style="flex:1;margin:0;padding:0"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div class="apps"><span></span><span></span><span></span><span></span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="moods">
+ <div class="wrap">
+  <h2>Six moods, chosen from simple rules</h2>
+  <p>The widget checks the rules from top to bottom and shows the first one that fits. Each mood has its own pose (or photo) and a one-line message.</p>
+  <div class="moods" id="moodList"></div>
+ </div>
+</section>
+
+<section class="band alt-band" id="data">
+ <div class="wrap two">
+  <div>
+   <h2>Everything it reads stays on the phone</h2>
+   <p>The pet only needs three numbers and the clock. Nothing leaves the device and there's no account or server.</p>
+   <p>Android only lets widgets refresh about every 30 minutes, so the pet changes mood a few times an hour. Widgets also can't play smooth animation: on the home screen the pet changes pose, and the wagging and breathing play when you open the app.</p>
+  </div>
+  <div class="src">
+   <div><b>Steps: Health Connect</b>Reads today's step count with one permission. Works with Google Fit, Samsung Health, Fitbit and most watches.</div>
+   <div><b>Screen time: UsageStatsManager</b>Needs the "usage access" setting, which the app walks you through once. It's optional: without it, the bored mood is simply skipped.</div>
+   <div><b>Time of day: the clock</b>Sets sleep hours and day or night scenery. You choose your own bedtime.</div>
+   <div><b>Taps: the widget itself</b>A tap pets the pet: hearts for an hour and a small happiness boost saved in DataStore.</div>
+  </div>
+ </div>
+</section>
+
+<section class="band photo" id="your-pet">
+ <div class="wrap two">
+  <div>
+   <h2>Your real pet, in mood photos</h2>
+   <p>The most real-looking version uses your own photos. In the app you pick one photo from your gallery for each mood: asleep on the sofa, mid-zoomies, the "walk me" stare. The widget shows the one that matches.</p>
+   <p>If you only add one photo, the widget uses it for every mood and adds effects on top: a night tint and Zs when sleepy, hearts when loved, faded colour when bored. Try it with the "Use a pet photo" button above.</p>
+  </div>
+  <div>
+   <h3>Or a drawing of your pet</h3>
+   <p>Send me a photo of your pet in this chat and I'll redraw the illustrated pup to match: fur colours, markings, ear shape and tail.</p>
+   <h3>What the app needs from you</h3>
+   <ul>
+    <li>Up to six photos, one per mood (optional)</li>
+    <li>Your pet's name</li>
+    <li>A daily step goal and a bedtime</li>
+   </ul>
+   <p class="note">Photos stay in the app's private storage on the phone.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="build">
+ <div class="wrap">
+  <h2>Build plan: about four weekends</h2>
+  <p>Kotlin with Jetpack Glance for the widget and Compose for a small companion app.</p>
+  <ol class="steps" id="stepList"></ol>
+ </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const DK='#2a1a14';
+const EYES={
+ open:`<circle cx="82" cy="74" r="7" fill="${DK}"/><circle cx="118" cy="74" r="7" fill="${DK}"/><circle cx="84.5" cy="71.5" r="2.3" fill="#fff"/><circle cx="120.5" cy="71.5" r="2.3" fill="#fff"/>`,
+ happy:`<path d="M75 77 Q82 67 89 77M111 77 Q118 67 125 77" stroke="${DK}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+ shut:`<path d="M75 73 Q82 80 89 73M111 73 Q118 80 125 73" stroke="${DK}" stroke-width="3.5" fill="none" stroke-linecap="round"/>`,
+ side:`<circle cx="82" cy="75" r="7" fill="${DK}"/><circle cx="118" cy="75" r="7" fill="${DK}"/><path d="M74 75 A8 8 0 0 1 90 75ZM110 75 A8 8 0 0 1 126 75Z" fill="#c98a4b"/><path d="M74 75H90M110 75H126" stroke="${DK}" stroke-width="2.5" stroke-linecap="round"/>`,
+ sad:`<circle cx="82" cy="75" r="8" fill="${DK}"/><circle cx="118" cy="75" r="8" fill="${DK}"/><circle cx="85" cy="72" r="2.8" fill="#fff"/><circle cx="121" cy="72" r="2.8" fill="#fff"/><circle cx="80" cy="78" r="1.4" fill="#fff"/><circle cx="116" cy="78" r="1.4" fill="#fff"/><path d="M73 66 L89 60M127 66 L111 60" stroke="#7a4a22" stroke-width="3.5" stroke-linecap="round"/>`};
+const MOUTH={
+ smile:`<path d="M88 104 Q94 111 100 104 Q106 111 112 104" stroke="${DK}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+ grin:`<path d="M85 103 Q100 128 115 103Z" fill="#5a1e1e"/><ellipse cx="100" cy="115" rx="8" ry="6.5" fill="#ff7aa2"/>`,
+ flat:`<path d="M91 107H109" stroke="${DK}" stroke-width="3" stroke-linecap="round"/>`,
+ frown:`<path d="M90 111 Q100 103 110 111" stroke="${DK}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+ sleep:`<path d="M95 106 Q100 109 105 106" stroke="${DK}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`};
+const DEFS=`<defs><linearGradient id="gFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dea862"/><stop offset="1" stop-color="#b37238"/></linearGradient><radialGradient id="gHead" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#ecbb7a"/><stop offset="1" stop-color="#b8783a"/></radialGradient><linearGradient id="gCream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe6c2"/><stop offset="1" stop-color="#e9c28a"/></linearGradient><linearGradient id="gEar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5672f"/><stop offset="1" stop-color="#7d4a1f"/></linearGradient></defs>`;
+function dog(m){
+ const tilt=m.id==='sleepy'?9:m.id==='loved'?-7:m.id==='sad'?4:0;
+ const ear=m.id==='happy'||m.id==='loved'?-10:m.id==='sad'||m.id==='sleepy'?8:0;
+ return `<svg viewBox="0 0 200 200" aria-hidden="true">${DEFS}
+ <ellipse cx="100" cy="190" rx="62" ry="7" fill="#000" opacity=".15"/>
+ <path class="tail" d="M136 166 C164 160 178 136 174 106 C186 126 184 162 148 176Z" fill="url(#gEar)"/>
+ <g class="dog">
+ <path d="M58 190 C50 150 62 112 100 108 C138 112 150 150 142 190Z" fill="url(#gFur)"/>
+ <path d="M78 186 C74 158 84 126 100 124 C116 126 126 158 122 186Z" fill="url(#gCream)"/>
+ <rect x="73" y="148" width="22" height="42" rx="11" fill="url(#gFur)"/><rect x="105" y="148" width="22" height="42" rx="11" fill="url(#gFur)"/>
+ <ellipse cx="84" cy="188" rx="14" ry="7" fill="url(#gCream)"/><ellipse cx="116" cy="188" rx="14" ry="7" fill="url(#gCream)"/>
+ <path d="M80 186v4M88 186v4M112 186v4M120 186v4" stroke="#c99a5e" stroke-width="2" stroke-linecap="round"/>
+ <g transform="rotate(${tilt} 100 110)">
+  <path transform="rotate(${ear} 60 64)" d="M60 58 C36 62 28 100 38 126 C50 134 64 120 68 94Z" fill="url(#gEar)"/>
+  <path transform="rotate(${-ear} 140 64)" d="M140 58 C164 62 172 100 162 126 C150 134 136 120 132 94Z" fill="url(#gEar)"/>
+  <ellipse cx="100" cy="78" rx="44" ry="40" fill="url(#gHead)"/>
+  <ellipse cx="86" cy="56" rx="18" ry="9" fill="#fff" opacity=".18"/>
+  <ellipse cx="100" cy="99" rx="25" ry="18" fill="url(#gCream)"/>
+  ${m.blush?'<ellipse cx="68" cy="92" rx="8" ry="4.5" fill="#ff7aa2" opacity=".55"/><ellipse cx="132" cy="92" rx="8" ry="4.5" fill="#ff7aa2" opacity=".55"/>':''}
+  ${EYES[m.eyes]}
+  <path d="M89 89 C89 82 111 82 111 89 C111 96 104 100 100 100 C96 100 89 96 89 89Z" fill="${DK}"/>
+  <ellipse cx="95" cy="86" rx="4.5" ry="2" fill="#fff" opacity=".45"/>
+  <path d="M100 100V104" stroke="${DK}" stroke-width="2.5" stroke-linecap="round"/>
+  ${MOUTH[m.mouth]}
+ </g></g></svg>`;}
+
+const MOODS=[
+ {id:'sleepy',label:'Sleepy',when:'Bedtime (22:00–7:00)',say:'zzz… see you in the morning',eyes:'shut',mouth:'sleep',fx:'z Z'},
+ {id:'loved',label:'Loved',when:'You tapped it recently',say:'More scratches, please!',eyes:'happy',mouth:'smile',blush:1,fx:'♥ ♥',sky:'#ffd6e4'},
+ {id:'happy',label:'Zoomies',when:'Step goal reached',say:'We walked so far today!',eyes:'happy',mouth:'grin',blush:1,fx:'!!',sky:'#bfe9ff'},
+ {id:'bored',label:'Bored',when:'Over 4 hours of screen time',say:'Put the phone down and play?',eyes:'side',mouth:'flat',fx:'…',sky:'#d9d3e8'},
+ {id:'sad',label:'Restless',when:'Under 2,000 steps after 14:00',say:'Walkies? Pleeease?',eyes:'sad',mouth:'frown',fx:'?',sky:'#c6d8e6'},
+ {id:'content',label:'Content',when:'Anything else',say:'Just hanging out.',eyes:'open',mouth:'smile',fx:'',sky:'#bfe9ff'}];
+const st={steps:6250,screen:2.5,hour:15,name:'Biscuit',photo:null,petAt:-1e9};
+
+function moodFor(s){
+ const h=s.hour;
+ if(h>=22||h<7)return MOODS[0];
+ if(Date.now()-s.petAt<6000)return MOODS[1];
+ if(s.steps>=8000)return MOODS[2];
+ if(s.screen>4)return MOODS[3];
+ if(s.steps<2000&&h>=14)return MOODS[4];
+ return MOODS[5];}
+
+function paint(el,m,night){
+ el.className='scene m-'+m.id+(night?' night':'')+(st.photo?' photo':'');
+ el.style.setProperty('--scene',m.sky||'#bfe9ff');
+ const art=st.photo?'<img alt="">':dog(m);
+ el.innerHTML=art+'<div class="tint"></div><span class="fx"></span>';
+ if(st.photo)el.querySelector('img').src=st.photo;
+ el.querySelector('.fx').textContent=m.fx;}
+
+const fmtH=h=>String(Math.floor(h)).padStart(2,'0')+':'+String(Math.round(h%1*60)).padStart(2,'0');
+let last='';
+function render(){
+ const m=moodFor(st),night=st.hour>=20||st.hour<7;
+ $('stepsO').textContent=st.steps.toLocaleString();
+ $('screenO').textContent=st.screen+' h';
+ $('hourO').textContent=fmtH(st.hour);
+ $('clockT').textContent=fmtH(st.hour);
+ $('screenEl').classList.toggle('night',night);
+ $('nameT').textContent=st.name||'Your pet';
+ $('sayT').textContent=m.say;
+ $('bar').style.width=Math.min(100,st.steps/80)+'%';
+ $('stepT').textContent=st.steps.toLocaleString()+' steps';
+ $('moodS').textContent=m.label;
+ const key=m.id+night+(st.photo||'').length;
+ if(key!==last){last=key;paint($('scene'),m,night);paint($('sceneS'),m,night);}}
+
+$('moodList').innerHTML=MOODS.map(m=>`<div class="mood"><div class="scene" id="mc-${m.id}"></div><h3>${m.label}</h3><p class="when">${m.when}</p><p>“${m.say}”</p></div>`).join('');
+const drawMoods=()=>MOODS.forEach(m=>paint($('mc-'+m.id),m,m.id==='sleepy'));
+
+const STEPS=[
+ ['Weekend 1','Project and artwork. Set up the Android project with Glance and add the pet art: the illustrated poses as vector drawables, or your mood photos.'],
+ ['Weekend 2','The widget. Build the 4×2 and 2×2 layouts, the mood rules, the photo effects and a tap that pets the pet. Test the moods with fake numbers first.'],
+ ['Weekend 3','Real data. Add Health Connect for steps and UsageStatsManager for screen time, a WorkManager job that refreshes every 30 minutes, and a simple permissions screen.'],
+ ['Weekend 4','Companion app and polish. A small app to pick mood photos, set the name, step goal and bedtime, and see the pet animated. Then night scenery and a test on a real phone.']];
+$('stepList').innerHTML=STEPS.map(([w,t])=>`<li><span class="wk">${w}</span><p>${t}</p></li>`).join('');
+
+// shrink the photo to a square 480px JPEG so it stays light
+$('photo').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
+ r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(im.width,im.height),c=document.createElement('canvas');c.width=c.height=480;
+  c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,480,480);st.photo=c.toDataURL('image/jpeg',.85);last='';render();drawMoods()};im.src=r.result};r.readAsDataURL(f);});
+$('reset').addEventListener('click',()=>{st.photo=null;$('photo').value='';last='';render();drawMoods()});
+['steps','screen','hour'].forEach(id=>$(id).addEventListener('input',e=>{st[id]=Number(e.target.value);render()}));
+$('pname').addEventListener('input',e=>{st.name=e.target.value;render()});
+$('widget').addEventListener('click',()=>{st.petAt=Date.now();render();setTimeout(render,6100)});
+
+window.claude?.hot?.snapshot?.(()=>({steps:st.steps,screen:st.screen,hour:st.hour,name:st.name,photo:st.photo}));
+function start(d){
+ Object.assign(st,{steps:d.steps??st.steps,screen:d.screen??st.screen,hour:d.hour??st.hour,name:d.name??st.name,photo:d.photo??null});
+ $('steps').value=st.steps;$('screen').value=st.screen;$('hour').value=st.hour;$('pname').value=st.name;
+ render();drawMoods();}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
