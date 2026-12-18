@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pet widget</title>
-<meta name="claude:search" content="A plan and interactive mock-up for an Android home-screen widget with a pet whose mood follows the owner's steps, screen time and the time of day. Sliders change the inputs and a cartoon of a curly cream dog reacts in a phone mock-up; a real photo of a pet can be used instead, with mood effects on top. Below it, the build plan: moods, data sources, mood photos and milestones for a Jetpack Glance app. Like a Tamagotchi or virtual pet widget.">
+<meta name="claude:search" content="A plan and interactive mock-up for an Android home-screen widget with a pet whose mood follows the owner's steps, screen time and the time of day. Sliders change the inputs and a cartoon of a scruffy apricot dog reacts in a phone mock-up; a real photo of a pet can be used instead, with mood effects on top. Below it, the build plan: moods, data sources, mood photos and milestones for a Jetpack Glance app. Like a Tamagotchi or virtual pet widget.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=Outfit:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -172,7 +172,7 @@ input[type=text]{font:16px Outfit,sans-serif;min-height:44px;padding:0 12px;bord
   </div>
   <div>
    <h3>Or a cartoon of your pet</h3>
-   <p>The cartoon pup above is drawn from Boeddha's photo: the tight cream curls, the curly topknot, the warm apricot ears, dark round eyes and a short muzzle with a small black nose. In the app it becomes a set of vector drawings, one pose per mood.</p>
+   <p>The cartoon pup above is drawn from Boeddha's photo: apricot wavy curls on the head, a cream body, big shaggy ears that stick out, hair falling over sleepy dark eyes, a scruffy beard and a liver-brown nose. In the app it becomes a set of vector drawings, one pose per mood.</p>
    <h3>What the app needs from you</h3>
    <ul>
     <li>Up to six photos, one per mood (optional)</li>
@@ -200,7 +200,7 @@ const EYES={
  open:`<circle cx="82" cy="74" r="7" fill="${DK}"/><circle cx="118" cy="74" r="7" fill="${DK}"/><circle cx="84.5" cy="71.5" r="2.3" fill="#fff"/><circle cx="120.5" cy="71.5" r="2.3" fill="#fff"/>`,
  happy:`<path d="M75 77 Q82 67 89 77M111 77 Q118 67 125 77" stroke="${DK}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
  shut:`<path d="M75 73 Q82 80 89 73M111 73 Q118 80 125 73" stroke="${DK}" stroke-width="3.5" fill="none" stroke-linecap="round"/>`,
- side:`<circle cx="82" cy="75" r="7" fill="${DK}"/><circle cx="118" cy="75" r="7" fill="${DK}"/><path d="M74 75 A8 8 0 0 1 90 75ZM110 75 A8 8 0 0 1 126 75Z" fill="#f3e9d6"/><path d="M74 75H90M110 75H126" stroke="${DK}" stroke-width="2.5" stroke-linecap="round"/>`,
+ side:`<circle cx="82" cy="75" r="7" fill="${DK}"/><circle cx="118" cy="75" r="7" fill="${DK}"/><path d="M74 75 A8 8 0 0 1 90 75ZM110 75 A8 8 0 0 1 126 75Z" fill="#e9bf8a"/><path d="M74 75H90M110 75H126" stroke="${DK}" stroke-width="2.5" stroke-linecap="round"/>`,
  sad:`<circle cx="82" cy="75" r="8" fill="${DK}"/><circle cx="118" cy="75" r="8" fill="${DK}"/><circle cx="85" cy="72" r="2.8" fill="#fff"/><circle cx="121" cy="72" r="2.8" fill="#fff"/><circle cx="80" cy="78" r="1.4" fill="#fff"/><circle cx="116" cy="78" r="1.4" fill="#fff"/><path d="M73 66 L89 60M127 66 L111 60" stroke="#c9a77c" stroke-width="3.5" stroke-linecap="round"/>`};
 const MOUTH={
  smile:`<path d="M88 104 Q94 111 100 104 Q106 111 112 104" stroke="${DK}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
@@ -208,41 +208,47 @@ const MOUTH={
  flat:`<path d="M91 107H109" stroke="${DK}" stroke-width="3" stroke-linecap="round"/>`,
  frown:`<path d="M90 111 Q100 103 110 111" stroke="${DK}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
  sleep:`<path d="M95 106 Q100 109 105 106" stroke="${DK}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`};
-// fluffy outline: an ellipse with soft bumps
-const shag=(cx,cy,rx,ry,n,k)=>{let d='';for(let i=0;i<=n;i++){const t=i/n*2*Math.PI,x=(cx+rx*Math.cos(t)).toFixed(1),y=(cy+ry*Math.sin(t)).toFixed(1);if(!i){d=`M${x} ${y}`;continue}const a=(i-.5)/n*2*Math.PI;d+=`Q${(cx+rx*(1+k)*Math.cos(a)).toFixed(1)} ${(cy+ry*(1+k)*Math.sin(a)).toFixed(1)} ${x} ${y}`}return d+'Z'};
-// little curl strokes scattered inside an ellipse, for the curly coat
-const curls=(cx,cy,rx,ry,n,col,seed)=>{let d='',s=seed;const r=()=>(s=(s*9301+49297)%233280)/233280;for(let i=0;i<n;i++){const a=r()*2*Math.PI,q=Math.sqrt(r())*.88;d+=`M${(cx+rx*q*Math.cos(a)).toFixed(1)} ${(cy+ry*q*Math.sin(a)).toFixed(1)}a3 3 0 1 1 3 3`}return `<path d="${d}" stroke="${col}" stroke-width="1.4" fill="none" stroke-linecap="round" opacity=".75"/>`};
-const P={tail:shag(152,148,12,22,14,.26),body:shag(100,156,45,36,26,.09),chest:shag(100,138,25,21,16,.14),
- pawL:shag(82,186,15,8,12,.24),pawR:shag(118,186,15,8,12,.24),earL:shag(56,98,17,30,16,.2),earR:shag(144,98,17,30,16,.2),
- head:shag(100,80,42,38,28,.08),top:shag(100,46,28,15,16,.26)};
-const C={body:curls(100,158,40,30,30,'#d6c19b',3),chest:curls(100,138,21,17,9,'#e0cfae',7),tail:curls(152,148,9,18,6,'#c99a63',5),
- earL:curls(56,98,13,25,12,'#bd8650',11),earR:curls(144,98,13,25,12,'#bd8650',13),head:curls(100,62,34,12,12,'#e0d0b0',17),top:curls(100,45,24,11,12,'#e3d4b6',19)};
-const DEFS=`<defs><linearGradient id="gFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f0e2"/><stop offset="1" stop-color="#dcc8a4"/></linearGradient><radialGradient id="gHead" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="#fdf8ee"/><stop offset="1" stop-color="#e2d0ae"/></radialGradient><linearGradient id="gCream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffbf3"/><stop offset="1" stop-color="#ecdfc6"/></linearGradient><linearGradient id="gEar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efcf9f"/><stop offset="1" stop-color="#c8935c"/></linearGradient></defs>`;
+// seeded random numbers, so the drawing is the same on every load
+const rng=seed=>{let s=seed;return()=>(s=(s*9301+49297)%233280)/233280};
+// scruffy outline: an ellipse with uneven, slightly random tufts
+const tuft=(cx,cy,rx,ry,n,k,seed)=>{const r=rng(seed);let d='';for(let i=0;i<=n;i++){const t=(i%n)/n*2*Math.PI+(i%n?(r()-.5)*.12:0),x=(cx+rx*Math.cos(t)).toFixed(1),y=(cy+ry*Math.sin(t)).toFixed(1);if(!i){d=`M${x} ${y}`;continue}const a=(i-.5)/n*2*Math.PI,f=1+k*(.4+r()*1.1);d+=`Q${(cx+rx*f*Math.cos(a)).toFixed(1)} ${(cy+ry*f*Math.sin(a)).toFixed(1)} ${x} ${y}`}return d+'Z'};
+// wavy fur strands scattered inside an ellipse, mostly hanging downwards
+const fur=(cx,cy,rx,ry,n,col,op,len,seed)=>{const r=rng(seed);let d='';for(let i=0;i<n;i++){const a=r()*2*Math.PI,q=Math.sqrt(r())*.9,x=cx+rx*q*Math.cos(a),y=cy+ry*q*Math.sin(a),l=len*(.6+r()*.7),w=(r()-.5)*l*.9;d+=`M${x.toFixed(1)} ${y.toFixed(1)}q${(w).toFixed(1)} ${(l*.5).toFixed(1)} ${(-w*.3).toFixed(1)} ${l.toFixed(1)}`}return `<path d="${d}" stroke="${col}" stroke-width="1.8" fill="none" stroke-linecap="round" opacity="${op}"/>`};
+const P={tail:tuft(152,146,13,22,11,.3,2),body:tuft(100,156,46,37,20,.12,3),chest:tuft(100,136,27,22,12,.2,4),
+ pawL:tuft(82,186,15,8,9,.28,5),pawR:tuft(118,186,15,8,9,.28,6),earL:tuft(0,0,21,34,13,.22,7),earR:tuft(0,0,21,34,13,.22,8),
+ head:tuft(100,78,47,41,20,.12,9),beard:tuft(100,106,28,21,12,.24,10)};
+const F={body:fur(100,156,40,30,26,'#cdb08a',.55,9,11)+fur(100,150,38,26,14,'#fffaf0',.45,8,12),
+ chest:fur(100,136,22,17,10,'#fffaf0',.5,8,13),tail:fur(152,146,9,18,6,'#c99360',.6,8,14),
+ ear:fur(0,2,16,28,16,'#b97f48',.6,11,15)+fur(0,-4,14,24,8,'#f7d9b0',.8,10,16),
+ head:fur(100,62,38,18,20,'#c48c56',.5,9,17)+fur(100,60,36,16,12,'#fbe6c6',.85,8,18),
+ beard:fur(100,108,22,15,16,'#d3a676',.6,8,19)+fur(100,104,22,14,8,'#fff3df',.8,7,20)};
+// hair locks that hang over the eyes
+const FRINGE=`<path d="M62 74 Q64 54 74 60 Q76 74 84 71 Q86 56 94 60 Q96 72 103 68 Q106 54 114 60 Q118 72 124 70 Q128 56 136 62 Q140 70 139 76 Q138 44 100 40 Q62 42 62 74Z" fill="url(#gHead)"/>${fur(100,58,34,10,12,'#c48c56',.5,10,21)}`;
+const DEFS=`<defs><linearGradient id="gFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8ebd6"/><stop offset="1" stop-color="#dcc19b"/></linearGradient><radialGradient id="gHead" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#f6d7ad"/><stop offset="1" stop-color="#d9a46c"/></radialGradient><linearGradient id="gCream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f9e4c4"/><stop offset="1" stop-color="#e7c597"/></linearGradient><linearGradient id="gEar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ecc28c"/><stop offset="1" stop-color="#c88f58"/></linearGradient></defs>`;
+const NOSE='#7d4f49';
 function dog(m){
- const tilt=m.id==='sleepy'?9:m.id==='loved'?-7:m.id==='sad'?4:0;
- const ear=m.id==='happy'||m.id==='loved'?-10:m.id==='sad'||m.id==='sleepy'?8:0;
+ const tilt=(m.id==='sleepy'?9:m.id==='loved'?-7:m.id==='sad'?4:0)-4;
+ const ear=m.id==='happy'||m.id==='loved'?-8:m.id==='sad'||m.id==='sleepy'?10:0;
  return `<svg viewBox="0 0 200 200" aria-hidden="true">${DEFS}
  <ellipse cx="100" cy="190" rx="62" ry="7" fill="#000" opacity=".15"/>
- <g class="tail"><path d="${P.tail}" fill="url(#gEar)"/>${C.tail}</g>
+ <g class="tail"><path d="${P.tail}" fill="url(#gEar)"/>${F.tail}</g>
  <g class="dog">
- <path d="${P.body}" fill="url(#gFur)"/>${C.body}
- <path d="${P.chest}" fill="url(#gCream)"/>${C.chest}
- <path d="M100 162V186" stroke="#cdb690" stroke-width="2" stroke-linecap="round"/>
- <path d="${P.pawL}" fill="url(#gCream)"/><path d="${P.pawR}" fill="url(#gCream)"/>
- <path d="M77 186v4M85 186v4M115 186v4M123 186v4" stroke="#cdb894" stroke-width="2" stroke-linecap="round"/>
+ <path d="${P.body}" fill="url(#gFur)"/>${F.body}
+ <path d="${P.chest}" fill="url(#gFur)"/>${F.chest}
+ <path d="M100 164V186" stroke="#cbb08a" stroke-width="2" stroke-linecap="round"/>
+ <path d="${P.pawL}" fill="url(#gFur)"/><path d="${P.pawR}" fill="url(#gFur)"/>
+ <path d="M77 186v4M85 186v4M115 186v4M123 186v4" stroke="#bfa07a" stroke-width="2" stroke-linecap="round"/>
  <g transform="rotate(${tilt} 100 110)">
-  <g transform="rotate(${ear} 62 66)"><path d="${P.earL}" fill="url(#gEar)"/>${C.earL}</g>
-  <g transform="rotate(${-ear} 138 66)"><path d="${P.earR}" fill="url(#gEar)"/>${C.earR}</g>
-  <path d="${P.head}" fill="url(#gHead)"/>${C.head}
-  <path d="${P.top}" fill="#fffaf1"/>${C.top}
-  <ellipse cx="84" cy="85" rx="6" ry="4" fill="#e6c08f" opacity=".45"/><ellipse cx="116" cy="85" rx="6" ry="4" fill="#e6c08f" opacity=".45"/>
-  <ellipse cx="100" cy="101" rx="20" ry="15" fill="url(#gCream)"/>
-  ${m.blush?'<ellipse cx="70" cy="92" rx="8" ry="4.5" fill="#ff7aa2" opacity=".5"/><ellipse cx="130" cy="92" rx="8" ry="4.5" fill="#ff7aa2" opacity=".5"/>':''}
-  ${EYES[m.eyes]}
-  <path d="M92 92 C92 86 108 86 108 92 C108 98 103 101 100 101 C97 101 92 98 92 92Z" fill="${DK}"/>
-  <ellipse cx="96.5" cy="89.5" rx="3.5" ry="1.6" fill="#fff" opacity=".45"/>
-  <path d="M100 101V104" stroke="${DK}" stroke-width="2.5" stroke-linecap="round"/>
-  ${MOUTH[m.mouth]}
+  <g transform="translate(54 90) rotate(${24+ear})"><path d="${P.earL}" fill="url(#gEar)"/>${F.ear}</g>
+  <g transform="translate(146 90) rotate(${-24-ear}) scale(-1 1)"><path d="${P.earR}" fill="url(#gEar)"/>${F.ear}</g>
+  <path d="${P.head}" fill="url(#gHead)"/>${F.head}
+  <g transform="translate(0 4)">${EYES[m.eyes]}</g>
+  ${FRINGE}
+  <path d="${P.beard}" fill="url(#gCream)"/>${F.beard}
+  ${m.blush?'<ellipse cx="70" cy="94" rx="8" ry="4.5" fill="#ff7aa2" opacity=".45"/><ellipse cx="130" cy="94" rx="8" ry="4.5" fill="#ff7aa2" opacity=".45"/>':''}
+  <path d="M90 94 C90 86 110 86 110 94 C110 101 104 104 100 104 C96 104 90 101 90 94Z" fill="${NOSE}"/>
+  <ellipse cx="95.5" cy="90.5" rx="4.5" ry="2" fill="#fff" opacity=".35"/>
+  <g transform="translate(0 4)">${MOUTH[m.mouth]}</g>
  </g></g></svg>`;}
 
 const MOODS=[
