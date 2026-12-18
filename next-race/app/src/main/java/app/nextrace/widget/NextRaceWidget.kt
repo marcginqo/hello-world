@@ -106,12 +106,19 @@ private val WIDE_MIN = NextRaceWidget.WIDE.width
 private fun Empty(hasCalendar: Boolean, now: Instant) {
     val nextYear = now.atZone(ZoneOffset.UTC).year + 1
     Column {
-        Text("Next race", style = style(Colors.Soft, 13.sp))
+        Text(if (hasCalendar) "Season $nextYear" else "Next race", style = style(Colors.Soft, 13.sp))
         Text(
-            if (hasCalendar) "The $nextYear calendar isn't out yet" else "Open the app to load the calendar",
-            style = style(Colors.White, 16.sp, bold = true),
+            if (hasCalendar) "Calendar coming soon" else "Open the app to load the calendar",
+            style = style(Colors.White, 17.sp, bold = true),
             modifier = GlanceModifier.padding(top = 4.dp),
         )
+        if (hasCalendar) {
+            Text(
+                "Checked twice a day. The countdown starts once the dates are in.",
+                style = style(Colors.Soft, 12.sp),
+                modifier = GlanceModifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

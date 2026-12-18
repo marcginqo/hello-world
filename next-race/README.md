@@ -34,6 +34,10 @@ The calendar comes from the free [Jolpica F1 API](https://github.com/jolpica/jol
 and next season's calendars at most every 12 hours and keeps a copy on the phone, so the
 widget also works offline. The countdown is redrawn every 30 minutes and whenever a reminder fires.
 
+Between seasons, until Jolpica adds the new calendar, the widget shows "Calendar coming soon"
+and picks the dates up automatically once they're there. On 18 December 2026 the 2026 season
+was complete in Jolpica but the 2027 calendar wasn't in yet.
+
 Next Race is an unofficial fan app. It needs internet access only to download the calendar,
 and has no account or tracking.
 

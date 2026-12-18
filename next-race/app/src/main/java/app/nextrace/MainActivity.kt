@@ -136,10 +136,18 @@ private fun Home() {
     ) {
         Text("Next race", color = Colors.Soft, fontSize = 15.sp)
         if (next != null) NextRaceCard(next, now)
-        else Text(
-            if (calendar.updatedAt == null) "Loading the calendar…" else "The next season's calendar isn't out yet.",
-            color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-        )
+        else if (calendar.updatedAt == null) {
+            Text("Loading the calendar…", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        } else {
+            Panel {
+                Text("Next season's calendar is coming", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "The free calendar service this app uses hasn't added the new season yet. " +
+                        "The app checks twice a day; the widget and reminders start as soon as the dates are in.",
+                    color = Colors.Soft, fontSize = 15.sp,
+                )
+            }
+        }
         CalendarStatus(calendar, loading, now) { load(force = true) }
 
         settings?.let { s ->
