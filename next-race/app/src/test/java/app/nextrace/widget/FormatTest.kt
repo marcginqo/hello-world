@@ -28,5 +28,11 @@ class FormatTest {
         assertEquals("31 Mar – 2 Apr", formatWeekend(later, amsterdam))
     }
 
+    @Test fun dateOnlyWeekendKeepsItsDayInAnyZone() {
+        // Japan has dates but no times; in New York, midnight UTC would otherwise become the day before.
+        assertEquals("2–4 Apr", formatWeekend(races[2], ZoneId.of("America/New_York")))
+        assertEquals("2–4 Apr", formatWeekend(races[2], amsterdam))
+    }
+
     @Test fun shortNames() = assertEquals("Australian GP", shortName("Australian Grand Prix"))
 }

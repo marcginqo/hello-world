@@ -200,6 +200,8 @@ private fun NextRaceCard(race: Race, now: Instant) {
             val text = when {
                 Schedule.isLive(next, now) -> "${next.kind.label} is live now"
                 next.timeKnown -> "${next.kind.label} ${Schedule.countdown(now, next.start)}"
+                Schedule.dayCountdown(now, next.start) != "Time TBC" ->
+                    "${next.kind.label} ${Schedule.dayCountdown(now, next.start)}"
                 else -> "${next.kind.label}: time not announced yet"
             }
             Text(text, color = Colors.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -216,7 +218,14 @@ private fun NextRaceCard(race: Race, now: Instant) {
                     fontWeight = if (isNext) FontWeight.Bold else FontWeight.Normal)
             }
         }
-        Text("Times are in your phone's time zone.", color = Colors.Soft, fontSize = 13.sp)
+        if (race.isSprintWeekend) Text("Sprint weekend", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(
+            if (race.provisional) {
+                "Race date from the announced calendar. Session times aren't published yet; " +
+                    "they appear here, with reminders, as soon as they are."
+            } else "Times are in your phone's time zone.",
+            color = Colors.Soft, fontSize = 13.sp,
+        )
     }
 }
 
@@ -304,7 +313,7 @@ private fun LaterRaces(races: List<Race>) {
         races.forEach { r ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Text("${r.round}", Modifier.padding(end = 12.dp), color = Colors.Soft, fontSize = 15.sp)
-                Text(r.name, Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
+                Text(r.name + if (r.isSprintWeekend) " · Sprint" else "", Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
                 Text(formatWeekend(r), color = Colors.Soft, fontSize = 15.sp)
             }
         }

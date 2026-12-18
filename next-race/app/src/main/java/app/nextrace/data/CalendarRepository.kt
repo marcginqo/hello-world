@@ -3,6 +3,7 @@ package app.nextrace.data
 import android.content.Context
 import app.nextrace.calendar.CalendarParser
 import app.nextrace.calendar.Race
+import app.nextrace.calendar.Schedule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,17 +37,25 @@ object CalendarRepository {
         return listOf(year, year + 1)
     }
 
-    /** The saved calendar, without touching the network. */
+    /**
+     * The saved calendar, without touching the network. A season the API doesn't have yet
+     * is filled from the built-in fallback in assets (fallback-{season}.json), if there is one.
+     */
     fun cached(context: Context, now: Instant = Instant.now()): CalendarState {
         var updated: Instant? = null
-        val races = seasons(now).flatMap { season ->
+        val downloaded = seasons(now).associateWith { season ->
             val f = cacheFile(context, season)
-            if (!f.exists()) return@flatMap emptyList()
+            if (!f.exists()) return@associateWith emptyList()
             updated = listOfNotNull(updated, Instant.ofEpochMilli(f.lastModified())).minOrNull()
             runCatching { CalendarParser.parse(f.readText()) }.getOrDefault(emptyList())
         }
-        return CalendarState(races, updated)
+        val fallback = seasons(now).associateWith { season -> fallback(context, season) }
+        return CalendarState(Schedule.merge(downloaded, fallback), updated)
     }
+
+    private fun fallback(context: Context, season: Int): List<Race> = runCatching {
+        context.assets.open("fallback-$season.json").bufferedReader().use { CalendarParser.parse(it.readText()) }
+    }.getOrDefault(emptyList())
 
     /**
      * Downloads both seasons when the saved copy is older than 12 hours (or always with [force]).

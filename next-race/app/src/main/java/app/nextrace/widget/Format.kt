@@ -22,8 +22,10 @@ fun formatSession(s: Session, zone: ZoneId = ZoneId.systemDefault()): String =
 
 /** "12–14 Mar" or "30 Mar – 1 Apr": the weekend's dates in the phone's time zone. */
 fun formatWeekend(race: Race, zone: ZoneId = ZoneId.systemDefault()): String {
-    val first = race.sessions.first().start.atZone(zone).toLocalDate()
-    val last = race.race.start.atZone(zone).toLocalDate()
+    // A date without a time is a calendar day, not midnight UTC: don't shift it into the local zone.
+    fun day(s: Session) = s.start.atZone(if (s.timeKnown) zone else java.time.ZoneOffset.UTC).toLocalDate()
+    val first = day(race.sessions.first())
+    val last = day(race.race)
     return when {
         first == last -> DAY_MONTH.format(last)
         first.month == last.month -> "${first.dayOfMonth}–${DAY_MONTH.format(last)}"

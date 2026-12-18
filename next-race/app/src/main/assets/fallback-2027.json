@@ -1,0 +1,382 @@
+{
+ "_source": "Race days from the 2027 calendar Formula 1 announced on 16 September 2026, as listed on Wikipedia (2027 Formula One World Championship, read 18 December 2026). Session times were not published yet. Used only until api.jolpi.ca has the 2027 season. Provisional and SprintWeekend are this app's own fields.",
+ "MRData": {
+  "series": "f1",
+  "total": "24",
+  "RaceTable": {
+   "season": "2027",
+   "Races": [
+    {
+     "season": "2027",
+     "round": "1",
+     "raceName": "Bahrain Grand Prix",
+     "Circuit": {
+      "circuitId": "bahrain",
+      "circuitName": "Bahrain International Circuit",
+      "Location": {
+       "locality": "Sakhir",
+       "country": "Bahrain"
+      }
+     },
+     "date": "2027-03-14",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "2",
+     "raceName": "Saudi Arabian Grand Prix",
+     "Circuit": {
+      "circuitId": "jeddah",
+      "circuitName": "Jeddah Corniche Circuit",
+      "Location": {
+       "locality": "Jeddah",
+       "country": "Saudi Arabia"
+      }
+     },
+     "date": "2027-03-21",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "3",
+     "raceName": "Australian Grand Prix",
+     "Circuit": {
+      "circuitId": "albert_park",
+      "circuitName": "Albert Park Grand Prix Circuit",
+      "Location": {
+       "locality": "Melbourne",
+       "country": "Australia"
+      }
+     },
+     "date": "2027-04-04",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "4",
+     "raceName": "Japanese Grand Prix",
+     "Circuit": {
+      "circuitId": "suzuka",
+      "circuitName": "Suzuka Circuit",
+      "Location": {
+       "locality": "Suzuka",
+       "country": "Japan"
+      }
+     },
+     "date": "2027-04-11",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "5",
+     "raceName": "Chinese Grand Prix",
+     "Circuit": {
+      "circuitId": "shanghai",
+      "circuitName": "Shanghai International Circuit",
+      "Location": {
+       "locality": "Shanghai",
+       "country": "China"
+      }
+     },
+     "date": "2027-04-18",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "6",
+     "raceName": "Miami Grand Prix",
+     "Circuit": {
+      "circuitId": "miami",
+      "circuitName": "Miami International Autodrome",
+      "Location": {
+       "locality": "Miami",
+       "country": "USA"
+      }
+     },
+     "date": "2027-05-02",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "7",
+     "raceName": "Canadian Grand Prix",
+     "Circuit": {
+      "circuitId": "villeneuve",
+      "circuitName": "Circuit Gilles Villeneuve",
+      "Location": {
+       "locality": "Montreal",
+       "country": "Canada"
+      }
+     },
+     "date": "2027-05-23",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "8",
+     "raceName": "Monaco Grand Prix",
+     "Circuit": {
+      "circuitId": "monaco",
+      "circuitName": "Circuit de Monaco",
+      "Location": {
+       "locality": "Monte Carlo",
+       "country": "Monaco"
+      }
+     },
+     "date": "2027-06-06",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "9",
+     "raceName": "Portuguese Grand Prix",
+     "Circuit": {
+      "circuitId": "portimao",
+      "circuitName": "Algarve International Circuit",
+      "Location": {
+       "locality": "Portimão",
+       "country": "Portugal"
+      }
+     },
+     "date": "2027-06-20",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "10",
+     "raceName": "British Grand Prix",
+     "Circuit": {
+      "circuitId": "silverstone",
+      "circuitName": "Silverstone Circuit",
+      "Location": {
+       "locality": "Silverstone",
+       "country": "UK"
+      }
+     },
+     "date": "2027-07-04",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "11",
+     "raceName": "Austrian Grand Prix",
+     "Circuit": {
+      "circuitId": "red_bull_ring",
+      "circuitName": "Red Bull Ring",
+      "Location": {
+       "locality": "Spielberg",
+       "country": "Austria"
+      }
+     },
+     "date": "2027-07-11",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "12",
+     "raceName": "Belgian Grand Prix",
+     "Circuit": {
+      "circuitId": "spa",
+      "circuitName": "Circuit de Spa-Francorchamps",
+      "Location": {
+       "locality": "Spa",
+       "country": "Belgium"
+      }
+     },
+     "date": "2027-07-25",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "13",
+     "raceName": "Hungarian Grand Prix",
+     "Circuit": {
+      "circuitId": "hungaroring",
+      "circuitName": "Hungaroring",
+      "Location": {
+       "locality": "Budapest",
+       "country": "Hungary"
+      }
+     },
+     "date": "2027-08-01",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "14",
+     "raceName": "Italian Grand Prix",
+     "Circuit": {
+      "circuitId": "monza",
+      "circuitName": "Autodromo Nazionale di Monza",
+      "Location": {
+       "locality": "Monza",
+       "country": "Italy"
+      }
+     },
+     "date": "2027-09-05",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "15",
+     "raceName": "Spanish Grand Prix",
+     "Circuit": {
+      "circuitId": "madring",
+      "circuitName": "Madring",
+      "Location": {
+       "locality": "Madrid",
+       "country": "Spain"
+      }
+     },
+     "date": "2027-09-12",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "16",
+     "raceName": "Azerbaijan Grand Prix",
+     "Circuit": {
+      "circuitId": "baku",
+      "circuitName": "Baku City Circuit",
+      "Location": {
+       "locality": "Baku",
+       "country": "Azerbaijan"
+      }
+     },
+     "date": "2027-09-26",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "17",
+     "raceName": "Turkish Grand Prix",
+     "Circuit": {
+      "circuitId": "istanbul",
+      "circuitName": "Istanbul Park",
+      "Location": {
+       "locality": "Istanbul",
+       "country": "Turkey"
+      }
+     },
+     "date": "2027-10-03",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "18",
+     "raceName": "Singapore Grand Prix",
+     "Circuit": {
+      "circuitId": "marina_bay",
+      "circuitName": "Marina Bay Street Circuit",
+      "Location": {
+       "locality": "Marina Bay",
+       "country": "Singapore"
+      }
+     },
+     "date": "2027-10-10",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "19",
+     "raceName": "United States Grand Prix",
+     "Circuit": {
+      "circuitId": "americas",
+      "circuitName": "Circuit of the Americas",
+      "Location": {
+       "locality": "Austin",
+       "country": "USA"
+      }
+     },
+     "date": "2027-10-24",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "20",
+     "raceName": "Mexico City Grand Prix",
+     "Circuit": {
+      "circuitId": "rodriguez",
+      "circuitName": "Autódromo Hermanos Rodríguez",
+      "Location": {
+       "locality": "Mexico City",
+       "country": "Mexico"
+      }
+     },
+     "date": "2027-10-31",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "21",
+     "raceName": "São Paulo Grand Prix",
+     "Circuit": {
+      "circuitId": "interlagos",
+      "circuitName": "Autódromo José Carlos Pace",
+      "Location": {
+       "locality": "São Paulo",
+       "country": "Brazil"
+      }
+     },
+     "date": "2027-11-07",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "22",
+     "raceName": "Las Vegas Grand Prix",
+     "Circuit": {
+      "circuitId": "vegas",
+      "circuitName": "Las Vegas Strip Street Circuit",
+      "Location": {
+       "locality": "Las Vegas",
+       "country": "USA"
+      }
+     },
+     "date": "2027-11-20",
+     "Provisional": true
+    },
+    {
+     "season": "2027",
+     "round": "23",
+     "raceName": "Qatar Grand Prix",
+     "Circuit": {
+      "circuitId": "losail",
+      "circuitName": "Lusail International Circuit",
+      "Location": {
+       "locality": "Lusail",
+       "country": "Qatar"
+      }
+     },
+     "date": "2027-12-05",
+     "Provisional": true,
+     "SprintWeekend": true
+    },
+    {
+     "season": "2027",
+     "round": "24",
+     "raceName": "Abu Dhabi Grand Prix",
+     "Circuit": {
+      "circuitId": "yas_marina",
+      "circuitName": "Yas Marina Circuit",
+      "Location": {
+       "locality": "Abu Dhabi",
+       "country": "UAE"
+      }
+     },
+     "date": "2027-12-12",
+     "Provisional": true,
+     "SprintWeekend": true
+    }
+   ]
+  }
+ }
+}

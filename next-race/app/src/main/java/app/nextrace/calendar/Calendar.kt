@@ -53,9 +53,13 @@ data class Race(
     val locality: String,
     val country: String,
     val sessions: List<Session>,
+    /** From the built-in fallback calendar: race day only, session times not announced yet. */
+    val provisional: Boolean = false,
+    /** Announced as a sprint weekend before the sprint's own session time is known. */
+    val sprintAnnounced: Boolean = false,
 ) {
     val race: Session get() = sessions.last { it.kind == SessionKind.RACE }
-    val isSprintWeekend: Boolean get() = sessions.any { it.kind == SessionKind.SPRINT }
+    val isSprintWeekend: Boolean get() = sprintAnnounced || sessions.any { it.kind == SessionKind.SPRINT }
     val key: String get() = "$season-$round"
 }
 
@@ -93,6 +97,9 @@ object CalendarParser {
             locality = location?.optString("locality").orEmpty(),
             country = location?.optString("country").orEmpty(),
             sessions = sessions.sortedBy { it.start },
+            // The app's own fields, used only in the built-in fallback calendar.
+            provisional = o.optBoolean("Provisional", false),
+            sprintAnnounced = o.optBoolean("SprintWeekend", false),
         )
     }
 
@@ -109,6 +116,21 @@ object CalendarParser {
 }
 
 object Schedule {
+    /**
+     * Per season, the downloaded calendar wins as soon as it has any races;
+     * until then the built-in fallback fills in.
+     */
+    fun merge(downloaded: Map<Int, List<Race>>, fallback: Map<Int, List<Race>>): List<Race> =
+        (downloaded.keys + fallback.keys).sorted().flatMap { season ->
+            downloaded[season].orEmpty().ifEmpty { fallback[season].orEmpty() }
+        }
+
+    /** "in 86 days" when only the day is known; "Time TBC" once it's that close. */
+    fun dayCountdown(from: Instant, day: Instant): String {
+        val days = Duration.between(from, day).toDays()
+        return if (days >= 2) "in $days days" else "Time TBC"
+    }
+
     /** The race weekend to show: the first one whose race hasn't finished yet. */
     fun nextRace(races: List<Race>, now: Instant): Race? =
         races.sortedWith(compareBy({ it.season }, { it.round }))

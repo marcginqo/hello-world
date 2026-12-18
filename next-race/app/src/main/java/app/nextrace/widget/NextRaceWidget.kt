@@ -160,6 +160,13 @@ private fun Wide(race: Race, now: Instant, showSessions: Boolean) {
                     .background(c(Colors.Panel)).padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 race.sessions.forEach { SessionRow(it, now, isNext = it == next) }
+                if (race.provisional) {
+                    Text(
+                        (if (race.isSprintWeekend) "Sprint weekend. " else "") + "Session times not announced yet.",
+                        style = style(Colors.Soft, 12.sp),
+                        modifier = GlanceModifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -185,6 +192,6 @@ private fun SessionRow(s: Session, now: Instant, isNext: Boolean) {
 
 private fun countdownOrLive(s: Session, now: Instant) = when {
     Schedule.isLive(s, now) -> "Live now"
-    !s.timeKnown -> "Time TBC"
+    !s.timeKnown -> Schedule.dayCountdown(now, s.start)
     else -> Schedule.countdown(now, s.start)
 }
