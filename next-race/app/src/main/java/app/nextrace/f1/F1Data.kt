@@ -1,10 +1,11 @@
 package app.nextrace.f1
 
 import org.json.JSONObject
-import org.w3c.dom.Element
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.StringReader
 import java.net.URLDecoder
 import java.time.LocalDate
-import javax.xml.parsers.DocumentBuilderFactory
 
 data class Driver(
     val id: String,
@@ -165,29 +166,51 @@ object F1Parser {
     private fun team(o: JSONObject) = Team(o.optString("constructorId"), o.optString("name"))
 }
 
-/** Reads the formula1.com RSS feed. */
+/**
+ * Reads the formula1.com RSS feed with Android's own XML pull parser (the same kxml2 parser
+ * runs in the unit tests, so they check what runs on the phone).
+ */
 object NewsParser {
     fun parse(xml: String, limit: Int = 20): List<NewsItem> {
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            // A feed has no business loading other files.
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            isExpandEntityReferences = false
+        // A news feed has no need for a document type; refusing one rules out entity tricks.
+        require("<!DOCTYPE" !in xml && "<!ENTITY" !in xml) { "Unexpected document type in the feed" }
+        val p = XmlPullParserFactory.newInstance().newPullParser()
+        p.setInput(StringReader(xml))
+        val items = mutableListOf<NewsItem>()
+        var inItem = false
+        var field: String? = null
+        val text = StringBuilder()
+        var title = ""
+        var link = ""
+        var summary = ""
+        while (p.next() != XmlPullParser.END_DOCUMENT && items.size < limit) {
+            when (p.eventType) {
+                XmlPullParser.START_TAG -> when {
+                    p.name == "item" -> { inItem = true; title = ""; link = ""; summary = "" }
+                    inItem && p.name in FIELDS -> { field = p.name; text.setLength(0) }
+                }
+                XmlPullParser.TEXT -> if (field != null) text.append(p.text)
+                XmlPullParser.END_TAG -> when {
+                    p.name == "item" -> {
+                        if (title.isNotEmpty() && link.startsWith("https://")) items += NewsItem(title, summary, link)
+                        inItem = false
+                    }
+                    p.name == field -> {
+                        val value = text.toString().trim().replace(Regex("\\s+"), " ")
+                        when (field) {
+                            "title" -> title = value
+                            "link" -> link = value
+                            "description" -> summary = value
+                        }
+                        field = null
+                    }
+                }
+            }
         }
-        val doc = factory.newDocumentBuilder().parse(xml.byteInputStream())
-        val items = doc.getElementsByTagName("item")
-        return (0 until items.length).mapNotNull { i ->
-            val e = items.item(i) as Element
-            val title = e.child("title")
-            val link = e.child("link")
-            if (title.isEmpty() || !link.startsWith("https://")) null
-            else NewsItem(title, e.child("description"), link)
-        }.take(limit)
+        return items
     }
 
-    private fun Element.child(tag: String): String {
-        val list = getElementsByTagName(tag)
-        return if (list.length == 0) "" else list.item(0).textContent.trim().replace(Regex("\\s+"), " ")
-    }
+    private val FIELDS = setOf("title", "link", "description")
 }
 
 /** A driver photo found through Wikipedia, with where to read its author and licence. */

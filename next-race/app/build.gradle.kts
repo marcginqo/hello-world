@@ -14,8 +14,8 @@ android {
         applicationId = "app.nextrace"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.3.1"
     }
 
     // Android's standard debug key (public passwords), shared so that builds from
@@ -70,4 +70,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in JVM unit tests; use the real library there.
     testImplementation("org.json:json:20240303")
+    // Likewise for the XML pull parser: kxml2 is the parser Android itself uses.
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }
