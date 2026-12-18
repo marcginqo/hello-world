@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chequered flag, used as the notification icon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,4h3.5v3.5h-3.5zM13,4h3.5v3.5h-3.5zM9.5,7.5h3.5v3.5h-3.5zM16.5,7.5h3.5v3.5h-3.5zM6,11h3.5v3.5h-3.5zM13,11h3.5v3.5h-3.5z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="0.8" android:pathData="M6,4h14v10.5h-14z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M3.5,3h1.5v18h-1.5z" />
+</vector>

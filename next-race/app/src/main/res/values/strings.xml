@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Next Race</string>
+    <string name="widget_name">Next Race</string>
+    <string name="widget_description">The next Grand Prix with every session in your time zone and a countdown.</string>
+</resources>

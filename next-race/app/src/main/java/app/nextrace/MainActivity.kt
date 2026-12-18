@@ -1,0 +1,332 @@
+package app.nextrace
+
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings as AndroidSettings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.nextrace.calendar.Race
+import app.nextrace.calendar.ReminderGroup
+import app.nextrace.calendar.Schedule
+import app.nextrace.data.CalendarRepository
+import app.nextrace.data.CalendarState
+import app.nextrace.data.RefreshWorker
+import app.nextrace.data.ReminderSettings
+import app.nextrace.data.Settings
+import app.nextrace.data.refreshAll
+import app.nextrace.reminders.ReminderScheduler
+import app.nextrace.widget.Colors
+import app.nextrace.widget.NextRaceWidgetReceiver
+import app.nextrace.widget.formatSession
+import app.nextrace.widget.formatWeekend
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        ReminderScheduler.createChannel(this)
+        RefreshWorker.schedule(this)
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Colors.Red,
+                    onPrimary = Color.White,
+                    background = Colors.Asphalt,
+                    surface = Colors.Panel,
+                    onSurface = Color.White,
+                ),
+            ) { Home() }
+        }
+    }
+}
+
+@Composable
+private fun Home() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var calendar by remember { mutableStateOf(CalendarRepository.cached(context)) }
+    var loading by remember { mutableStateOf(false) }
+    var now by remember { mutableStateOf(Instant.now()) }
+    var canNotify by remember { mutableStateOf(ReminderScheduler.canNotify(context)) }
+    var exactAlarms by remember { mutableStateOf(ReminderScheduler.canUseExactAlarms(context)) }
+    val settingsFlow = remember { Settings.flow(context) }
+    val settings by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    fun load(force: Boolean) = scope.launch {
+        loading = true
+        calendar = refreshAll(context, fetch = true, force = force)
+        now = Instant.now()
+        loading = false
+    }
+
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        canNotify = ReminderScheduler.canNotify(context)
+    }
+
+    LifecycleResumeEffect(Unit) {
+        canNotify = ReminderScheduler.canNotify(context)
+        exactAlarms = ReminderScheduler.canUseExactAlarms(context)
+        load(force = false)
+        onPauseOrDispose { }
+    }
+
+    val next = Schedule.nextRace(calendar.races, now)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Colors.Asphalt)
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Next race", color = Colors.Soft, fontSize = 15.sp)
+        if (next != null) NextRaceCard(next, now)
+        else Text(
+            if (calendar.updatedAt == null) "Loading the calendar…" else "The next season's calendar isn't out yet.",
+            color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+        )
+        CalendarStatus(calendar, loading, now) { load(force = true) }
+
+        settings?.let { s ->
+            RemindersCard(
+                s,
+                canNotify = canNotify,
+                exactAlarms = exactAlarms,
+                onAskNotifications = {
+                    if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                },
+                onAskExactAlarms = {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+                    }
+                },
+                onChange = { updated ->
+                    scope.launch {
+                        Settings.save(context, updated)
+                        ReminderScheduler.reschedule(context)
+                    }
+                },
+            )
+        }
+
+        Button(onClick = { pinWidget(context) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text("Add the widget to the home screen", fontSize = 16.sp)
+        }
+        Text(
+            "Or long-press your home screen, choose Widgets and look for Next Race. " +
+                "Make it 4×3 or taller to see the whole weekend.",
+            color = Colors.Soft, fontSize = 14.sp,
+        )
+
+        val later = Schedule.upcoming(calendar.races, now).drop(1)
+        if (later.isNotEmpty()) LaterRaces(later)
+        Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun NextRaceCard(race: Race, now: Instant) {
+    val next = Schedule.currentOrNextSession(race, now)
+    Panel {
+        Text(
+            "Round ${race.round} · ${race.circuit}, ${race.locality.ifEmpty { race.country }} · ${formatWeekend(race)}",
+            color = Colors.Soft, fontSize = 14.sp,
+        )
+        Text(race.name, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp)
+        if (next != null) {
+            val text = when {
+                Schedule.isLive(next, now) -> "${next.kind.label} is live now"
+                next.timeKnown -> "${next.kind.label} ${Schedule.countdown(now, next.start)}"
+                else -> "${next.kind.label}: time not announced yet"
+            }
+            Text(text, color = Colors.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(4.dp))
+        race.sessions.forEach { s ->
+            val isNext = s == next
+            val done = !s.end.isAfter(now)
+            val color = if (isNext) Colors.Red else if (done) Colors.Dim else Color.White
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Text(s.kind.label, Modifier.weight(1f), color = color, fontSize = 16.sp,
+                    fontWeight = if (isNext) FontWeight.Bold else FontWeight.Normal)
+                Text(formatSession(s), color = color, fontSize = 16.sp,
+                    fontWeight = if (isNext) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+        Text("Times are in your phone's time zone.", color = Colors.Soft, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun CalendarStatus(state: CalendarState, loading: Boolean, now: Instant, onRefresh: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val text = when {
+            loading -> "Updating the calendar…"
+            state.error != null -> state.error
+            state.updatedAt != null -> "Calendar updated ${ago(state.updatedAt, now)}"
+            else -> "Calendar not loaded yet"
+        }
+        Text(text, Modifier.weight(1f), color = if (state.error != null) Colors.Red else Colors.Soft, fontSize = 14.sp)
+        TextButton(onClick = onRefresh, enabled = !loading) { Text("Refresh") }
+    }
+}
+
+@Composable
+private fun RemindersCard(
+    s: ReminderSettings,
+    canNotify: Boolean,
+    exactAlarms: Boolean,
+    onAskNotifications: () -> Unit,
+    onAskExactAlarms: () -> Unit,
+    onChange: (ReminderSettings) -> Unit,
+) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Session reminders", Modifier.weight(1f), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Switch(
+                checked = s.enabled,
+                onCheckedChange = { onChange(s.copy(enabled = it)) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Colors.Red),
+            )
+        }
+        if (s.enabled) {
+            if (!canNotify) {
+                Warning("Notifications are off for this app, so reminders can't show.", "Allow", onAskNotifications)
+            } else if (!exactAlarms) {
+                Warning(
+                    "Reminders may arrive a few minutes late. Allow alarms for exact timing.",
+                    "Allow", onAskExactAlarms,
+                )
+            }
+            Text("How long before", color = Colors.Soft, fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Settings.LEAD_TIMES.forEach { m ->
+                    FilterChip(
+                        selected = s.minutesBefore == m,
+                        onClick = { onChange(s.copy(minutesBefore = m)) },
+                        label = { Text(if (m == 60) "1 h" else "$m min") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Colors.Red, selectedLabelColor = Color.White,
+                        ),
+                    )
+                }
+            }
+            Text("Remind me for", color = Colors.Soft, fontSize = 14.sp)
+            ReminderGroup.entries.forEach { g ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = g in s.groups,
+                        onCheckedChange = { on -> onChange(s.copy(groups = if (on) s.groups + g else s.groups - g)) },
+                        colors = CheckboxDefaults.colors(checkedColor = Colors.Red),
+                    )
+                    Text(g.label, color = Color.White, fontSize = 16.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Warning(text: String, action: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), color = Colors.Red, fontSize = 14.sp)
+        OutlinedButton(onClick = onClick) { Text(action) }
+    }
+}
+
+@Composable
+private fun LaterRaces(races: List<Race>) {
+    Panel {
+        Text("Later this season", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        races.forEach { r ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Text("${r.round}", Modifier.padding(end = 12.dp), color = Colors.Soft, fontSize = 15.sp)
+                Text(r.name, Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
+                Text(formatWeekend(r), color = Colors.Soft, fontSize = 15.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Panel(content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Colors.Panel),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    }
+}
+
+private fun ago(t: Instant, now: Instant): String {
+    val m = Duration.between(t, now).toMinutes().coerceAtLeast(0)
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "$m min ago"
+        m < 48 * 60 -> "${m / 60} h ago"
+        else -> "${m / (24 * 60)} days ago"
+    }
+}
+
+private fun pinWidget(context: Context) {
+    val manager = AppWidgetManager.getInstance(context)
+    if (manager.isRequestPinAppWidgetSupported) {
+        manager.requestPinAppWidget(ComponentName(context, NextRaceWidgetReceiver::class.java), null, null)
+    }
+}

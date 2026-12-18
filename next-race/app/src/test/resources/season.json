@@ -1,0 +1,66 @@
+{
+  "MRData": {
+    "xmlns": "",
+    "series": "f1",
+    "url": "http://api.jolpi.ca/ergast/f1/2027/races/",
+    "limit": "100",
+    "offset": "0",
+    "total": "3",
+    "RaceTable": {
+      "season": "2027",
+      "Races": [
+        {
+          "season": "2027",
+          "round": "1",
+          "url": "https://en.wikipedia.org/wiki/2027_Australian_Grand_Prix",
+          "raceName": "Australian Grand Prix",
+          "Circuit": {
+            "circuitId": "albert_park",
+            "url": "http://en.wikipedia.org/wiki/Melbourne_Grand_Prix_Circuit",
+            "circuitName": "Albert Park Grand Prix Circuit",
+            "Location": { "lat": "-37.8497", "long": "144.968", "locality": "Melbourne", "country": "Australia" }
+          },
+          "date": "2027-03-14",
+          "time": "04:00:00Z",
+          "FirstPractice": { "date": "2027-03-12", "time": "01:30:00Z" },
+          "SecondPractice": { "date": "2027-03-12", "time": "05:00:00Z" },
+          "ThirdPractice": { "date": "2027-03-13", "time": "01:30:00Z" },
+          "Qualifying": { "date": "2027-03-13", "time": "05:00:00Z" }
+        },
+        {
+          "season": "2027",
+          "round": "2",
+          "url": "https://en.wikipedia.org/wiki/2027_Chinese_Grand_Prix",
+          "raceName": "Chinese Grand Prix",
+          "Circuit": {
+            "circuitId": "shanghai",
+            "url": "http://en.wikipedia.org/wiki/Shanghai_International_Circuit",
+            "circuitName": "Shanghai International Circuit",
+            "Location": { "lat": "31.3389", "long": "121.22", "locality": "Shanghai", "country": "China" }
+          },
+          "date": "2027-03-21",
+          "time": "07:00:00Z",
+          "FirstPractice": { "date": "2027-03-19", "time": "03:30:00Z" },
+          "SprintQualifying": { "date": "2027-03-19", "time": "07:30:00Z" },
+          "Sprint": { "date": "2027-03-20", "time": "03:00:00Z" },
+          "Qualifying": { "date": "2027-03-20", "time": "07:00:00Z" }
+        },
+        {
+          "season": "2027",
+          "round": "3",
+          "url": "https://en.wikipedia.org/wiki/2027_Japanese_Grand_Prix",
+          "raceName": "Japanese Grand Prix",
+          "Circuit": {
+            "circuitId": "suzuka",
+            "url": "http://en.wikipedia.org/wiki/Suzuka_Circuit",
+            "circuitName": "Suzuka Circuit",
+            "Location": { "lat": "34.8431", "long": "136.541", "locality": "Suzuka", "country": "Japan" }
+          },
+          "date": "2027-04-04",
+          "FirstPractice": { "date": "2027-04-02" },
+          "Qualifying": { "date": "2027-04-03" }
+        }
+      ]
+    }
+  }
+}
