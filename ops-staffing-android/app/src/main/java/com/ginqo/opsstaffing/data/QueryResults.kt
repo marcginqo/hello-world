@@ -1,0 +1,125 @@
+package com.ginqo.opsstaffing.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
+
+/** The first table returned by an executeQueries call. Keys look like `[k0]`, `Table[Column]` or `[Column]`. */
+data class QueryTable(val columns: List<String>, val rows: List<Map<String, JsonElement>>) {
+
+    fun cell(row: Int, column: String): JsonElement? =
+        rows.getOrNull(row)?.let { r -> r[column] ?: r.entries.firstOrNull { shortName(it.key) == column }?.value }
+
+    fun toTableData(maxRows: Int, locale: Locale = Locale.getDefault()): TableData = TableData(
+        columns = columns.map(::shortName),
+        rows = rows.take(maxRows).map { r -> columns.map { c -> QueryResults.format(r[c], locale) } },
+    )
+
+    companion object {
+        /** `Table[Column]` or `[Column]` becomes `Column`. */
+        fun shortName(key: String): String {
+            val open = key.indexOf('[')
+            return if (open >= 0 && key.endsWith("]")) key.substring(open + 1, key.length - 1).replace("]]", "]") else key
+        }
+    }
+}
+
+class PowerBiQueryException(message: String, val httpCode: Int? = null) : Exception(message)
+
+object QueryResults {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Parses an executeQueries response body. Throws [PowerBiQueryException] if the response holds an error.
+     * Shape: {"results":[{"tables":[{"rows":[{...}]}], "error":{...}}], "error":{...}}
+     */
+    fun parse(body: String): QueryTable {
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }
+            .getOrElse { throw PowerBiQueryException("Couldn't read the response from Power BI") }
+        errorMessage(root["error"])?.let { throw PowerBiQueryException(it) }
+        val result = (root["results"] as? JsonArray)?.firstOrNull() as? JsonObject
+            ?: throw PowerBiQueryException("Power BI returned no results")
+        errorMessage(result["error"])?.let { throw PowerBiQueryException(it) }
+        val table = (result["tables"] as? JsonArray)?.firstOrNull() as? JsonObject
+        errorMessage(table?.get("error"))?.let { throw PowerBiQueryException(it) }
+        val rows = (table?.get("rows") as? JsonArray)?.map { it.jsonObject.toMap() } ?: emptyList()
+        // Columns come from the union of row keys, in first-seen order. A null cell can be missing from a row.
+        val columns = LinkedHashSet<String>().apply { rows.forEach { addAll(it.keys) } }.toList()
+        return QueryTable(columns, rows)
+    }
+
+    /**
+     * Pulls a readable message out of a Power BI error object, whichever shape it has:
+     *  {"code":"...","message":"..."}
+     *  {"code":"DatasetExecuteQueriesError","pbi.error":{"details":[{"code":"DetailsMessage","detail":{"value":"..."}}]}}
+     */
+    fun errorMessage(error: JsonElement?): String? {
+        val obj = error as? JsonObject ?: return null
+        val details = (obj["pbi.error"] as? JsonObject)?.get("details") as? JsonArray
+        val detailText = details?.mapNotNull { d ->
+            val dObj = d as? JsonObject ?: return@mapNotNull null
+            val code = (dObj["code"] as? JsonPrimitive)?.content
+            val value = ((dObj["detail"] as? JsonObject)?.get("value") as? JsonPrimitive)?.content
+            if (value.isNullOrBlank()) null else if (code == "DetailsMessage" || code == null) value else value
+        }?.distinct()?.joinToString(" ")
+        val message = (obj["message"] as? JsonPrimitive)?.content
+        val code = (obj["code"] as? JsonPrimitive)?.content
+        return when {
+            !detailText.isNullOrBlank() -> detailText
+            !message.isNullOrBlank() -> message
+            !code.isNullOrBlank() -> code
+            else -> "Power BI returned an error"
+        }
+    }
+
+    /** Formats a value for display: whole numbers with digit grouping, decimals rounded to 2 places, and text as is. */
+    fun format(value: JsonElement?, locale: Locale = Locale.getDefault()): String {
+        if (value == null || value is JsonNull) return "–"
+        if (value !is JsonPrimitive) return value.toString()
+        if (value.isString) return value.content
+        value.booleanOrNull?.let { return if (it) "Yes" else "No" }
+        value.longOrNull?.let { return DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(locale)).format(it) }
+        value.doubleOrNull?.let { d ->
+            val pattern = if (kotlin.math.abs(d) >= 1000) "#,##0" else "#,##0.##"
+            return DecimalFormat(pattern, DecimalFormatSymbols.getInstance(locale)).format(d)
+        }
+        return value.content
+    }
+
+    /** Reads INFO.VIEW.MEASURES() output. Column names are matched by their short name, so the table prefix doesn't matter. */
+    fun measures(table: QueryTable): List<MeasureInfo> = table.rows.mapNotNull { r ->
+        fun col(name: String) = r.entries.firstOrNull { QueryTable.shortName(it.key).equals(name, ignoreCase = true) }
+            ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }
+        val hidden = r.entries.firstOrNull { QueryTable.shortName(it.key).equals("IsHidden", true) }
+            ?.value?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: false
+        val name = col("Name") ?: return@mapNotNull null
+        if (hidden) return@mapNotNull null
+        MeasureInfo(table = col("Table") ?: "", name = name, displayFolder = col("DisplayFolder") ?: "")
+    }.sortedWith(compareBy({ it.table.lowercase() }, { it.name.lowercase() }))
+
+    /** Reads the `value` array of a GET datasets response. */
+    fun semanticModels(body: String): List<SemanticModel> {
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }
+            .getOrElse { throw PowerBiQueryException("Couldn't read the list of semantic models") }
+        errorMessage(root["error"])?.let { throw PowerBiQueryException(it) }
+        return root["value"]?.jsonArray?.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = o["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val name = o["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            SemanticModel(id, name)
+        } ?: emptyList()
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">OPS Staffing</string>
+    <string name="kpi_widget_name">OPS Staffing KPIs</string>
+    <string name="kpi_widget_description">Up to four KPIs from the OPS Staffing semantic model</string>
+    <string name="table_widget_name">OPS Staffing table</string>
+    <string name="table_widget_description">The first rows of a DAX query against the semantic model</string>
+</resources>

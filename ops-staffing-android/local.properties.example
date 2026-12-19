@@ -1,0 +1,14 @@
+# Copy this file to local.properties (it is git-ignored) and fill in your values.
+# Android Studio adds sdk.dir automatically.
+
+# Application (client) ID of the Entra ID app registration you create for this app.
+entra.clientId=00000000-0000-0000-0000-000000000000
+# Your Entra tenant: a tenant GUID or a verified domain such as contoso.com.
+entra.tenant=contoso.com
+
+# Defaults the app starts with. You can change both in the app later.
+# The workspace ID is the GUID after /groups/ in the Fabric URL.
+fabric.workspaceId=00000000-0000-0000-0000-000000000000
+fabric.modelName=OPS Staffing Model
+# Optional: the semantic model's ID. If you leave it empty, the app looks the model up by name.
+fabric.semanticModelId=
