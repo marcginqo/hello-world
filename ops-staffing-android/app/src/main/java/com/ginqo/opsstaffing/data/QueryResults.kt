@@ -22,10 +22,18 @@ data class QueryTable(val columns: List<String>, val rows: List<Map<String, Json
     fun cell(row: Int, column: String): JsonElement? =
         rows.getOrNull(row)?.let { r -> r[column] ?: r.entries.firstOrNull { shortName(it.key) == column }?.value }
 
-    fun toTableData(maxRows: Int, locale: Locale = Locale.getDefault()): TableData = TableData(
-        columns = columns.map(::shortName),
-        rows = rows.take(maxRows).map { r -> columns.map { c -> QueryResults.format(r[c], locale) } },
-    )
+    fun toTableData(
+        maxRows: Int,
+        maxColumns: Int = Int.MAX_VALUE,
+        locale: Locale = Locale.getDefault(),
+    ): TableData {
+        val shown = columns.take(maxColumns)
+        return TableData(
+            columns = shown.map(::shortName),
+            rows = rows.take(maxRows).map { r -> shown.map { c -> QueryResults.format(r[c], locale) } },
+            droppedColumns = columns.size - shown.size,
+        )
+    }
 
     companion object {
         /** `Table[Column]` or `[Column]` becomes `Column`. */
@@ -69,11 +77,12 @@ object QueryResults {
     fun errorMessage(error: JsonElement?): String? {
         val obj = error as? JsonObject ?: return null
         val details = (obj["pbi.error"] as? JsonObject)?.get("details") as? JsonArray
+        // Keep the readable details. AnalysisServicesErrorCode is just a number, so leave it out.
         val detailText = details?.mapNotNull { d ->
             val dObj = d as? JsonObject ?: return@mapNotNull null
             val code = (dObj["code"] as? JsonPrimitive)?.content
             val value = ((dObj["detail"] as? JsonObject)?.get("value") as? JsonPrimitive)?.content
-            if (value.isNullOrBlank()) null else if (code == "DetailsMessage" || code == null) value else value
+            if (value.isNullOrBlank() || code == "AnalysisServicesErrorCode") null else value
         }?.distinct()?.joinToString(" ")
         val message = (obj["message"] as? JsonPrimitive)?.content
         val code = (obj["code"] as? JsonPrimitive)?.content
@@ -85,7 +94,11 @@ object QueryResults {
         }
     }
 
-    /** Formats a value for display: whole numbers with digit grouping, decimals rounded to 2 places, and text as is. */
+    /**
+     * Formats a raw value for display: whole numbers with digit grouping, and text as is.
+     * Decimals keep 2 places, or 4 below 1, so small ratios like 0.004 don't show as 0.
+     * Measures with a format string are wrapped in FORMAT() when added, so they arrive as text.
+     */
     fun format(value: JsonElement?, locale: Locale = Locale.getDefault()): String {
         if (value == null || value is JsonNull) return "–"
         if (value !is JsonPrimitive) return value.toString()
@@ -93,7 +106,12 @@ object QueryResults {
         value.booleanOrNull?.let { return if (it) "Yes" else "No" }
         value.longOrNull?.let { return DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(locale)).format(it) }
         value.doubleOrNull?.let { d ->
-            val pattern = if (kotlin.math.abs(d) >= 1000) "#,##0" else "#,##0.##"
+            val abs = kotlin.math.abs(d)
+            val pattern = when {
+                abs >= 1000 -> "#,##0"
+                abs >= 1 || abs == 0.0 -> "#,##0.##"
+                else -> "0.####"
+            }
             return DecimalFormat(pattern, DecimalFormatSymbols.getInstance(locale)).format(d)
         }
         return value.content
@@ -107,7 +125,12 @@ object QueryResults {
             ?.value?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: false
         val name = col("Name") ?: return@mapNotNull null
         if (hidden) return@mapNotNull null
-        MeasureInfo(table = col("Table") ?: "", name = name, displayFolder = col("DisplayFolder") ?: "")
+        MeasureInfo(
+            table = col("Table") ?: "",
+            name = name,
+            displayFolder = col("DisplayFolder") ?: "",
+            formatString = col("FormatString") ?: "",
+        )
     }.sortedWith(compareBy({ it.table.lowercase() }, { it.name.lowercase() }))
 
     /** Reads the `value` array of a GET datasets response. */

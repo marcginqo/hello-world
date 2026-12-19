@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ginqo.opsstaffing.BuildConfig
+import com.ginqo.opsstaffing.auth.AuthManager
 import com.ginqo.opsstaffing.data.AppConfig
 import com.ginqo.opsstaffing.data.TableData
 import com.ginqo.opsstaffing.data.WidgetSnapshot
@@ -77,11 +78,11 @@ fun MainScreen(viewModel: MainViewModel, onSignIn: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (session.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            item { AccountCard(viewModel, session.account, onSignIn) }
+            item { AccountCard(viewModel, cfg, session, onSignIn) }
             item { ModelCard(viewModel, cfg, session) }
             item { KpiCard(viewModel, cfg, session) }
             item { TableCard(viewModel, cfg, session) }
-            item { RefreshCard(viewModel, cfg, snapshot) }
+            item { RefreshCard(viewModel, cfg, snapshot, session) }
         }
     }
 }
@@ -97,37 +98,63 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 }
 
 @Composable
-private fun AccountCard(viewModel: MainViewModel, account: String?, onSignIn: () -> Unit) = Section("1. Account") {
+private fun AccountCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState, onSignIn: () -> Unit) = Section("1. Account") {
+    val account = session.account
     val auth = viewModel.auth
-    if (!auth.isConfigured) {
-        Text(
-            "No Entra app registration is configured. Set entra.clientId and entra.tenant in local.properties, then rebuild. See the README.",
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
+    val configured = AuthManager.isValidClientId(cfg.clientId)
+    var clientId by rememberSaveable(cfg.clientId) { mutableStateOf(cfg.clientId) }
+    var tenant by rememberSaveable(cfg.tenant) { mutableStateOf(cfg.tenant) }
     val clipboard = LocalClipboardManager.current
-    Text("Redirect URI to register in Entra ID (Android platform):", style = MaterialTheme.typography.labelMedium)
+
+    Text(
+        "Your Entra ID app registration needs this redirect URI (Authentication > Add a platform > Android). Tap it to copy.",
+        style = MaterialTheme.typography.labelMedium,
+    )
     Text(
         auth.redirectUri,
         fontFamily = FontFamily.Monospace,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.clickable { clipboard.setText(AnnotatedString(auth.redirectUri)) },
     )
-    Text("Signature hash: ${auth.signatureHash}  (tap the URI to copy it)", style = MaterialTheme.typography.bodySmall)
+    Text(
+        "Package name: ${BuildConfig.APPLICATION_ID}\nSignature hash: ${auth.signatureHash}",
+        fontFamily = FontFamily.Monospace,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.clickable { clipboard.setText(AnnotatedString(auth.signatureHash)) },
+    )
+    HorizontalDivider()
+    OutlinedTextField(
+        clientId, { clientId = it.trim() },
+        label = { Text("Application (client) ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        tenant, { tenant = it.trim() },
+        label = { Text("Tenant (domain, e.g. contoso.com, or tenant ID)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    val changed = clientId != cfg.clientId || tenant != cfg.tenant
+    if (changed || !configured) {
+        Button(onClick = { viewModel.saveAuth(clientId, tenant) }, enabled = !session.busy && clientId.isNotBlank() && tenant.isNotBlank()) {
+            Text("Save app registration")
+        }
+    }
     HorizontalDivider()
     if (account == null) {
-        Button(onClick = onSignIn, enabled = auth.isConfigured) { Text("Sign in with Microsoft") }
+        Button(onClick = onSignIn, enabled = configured && !changed && !session.busy) { Text("Sign in with Microsoft") }
     } else {
         Text("Signed in as $account")
-        OutlinedButton(onClick = viewModel::signOut) { Text("Sign out") }
+        if (session.needsReauth) {
+            Text("Your session expired.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onSignIn, enabled = !session.busy) { Text("Sign in again") }
+        }
+        OutlinedButton(onClick = viewModel::signOut, enabled = !session.busy) { Text("Sign out") }
     }
-    Text("Tenant: ${BuildConfig.ENTRA_TENANT}", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
 private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("2. Semantic model") {
     var workspace by rememberSaveable(cfg.workspaceId) { mutableStateOf(cfg.workspaceId) }
     var name by rememberSaveable(cfg.modelName) { mutableStateOf(cfg.modelName) }
+    var modelId by rememberSaveable(cfg.semanticModelId) { mutableStateOf(cfg.semanticModelId) }
     OutlinedTextField(
         value = workspace, onValueChange = { workspace = it },
         label = { Text("Workspace ID (the GUID after /groups/ in the Fabric URL)") },
@@ -137,18 +164,23 @@ private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
         value = name, onValueChange = { name = it },
         label = { Text("Semantic model name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
     )
-    Text(
-        if (cfg.semanticModelId.isBlank()) "Model ID: not looked up yet" else "Model ID: ${cfg.semanticModelId}",
-        style = MaterialTheme.typography.bodySmall,
+    OutlinedTextField(
+        value = modelId, onValueChange = { modelId = it.trim() },
+        label = { Text("Semantic model ID (optional: leave empty to look it up by name)") },
+        singleLine = true, modifier = Modifier.fillMaxWidth(),
+        supportingText = { Text("Looking up by name needs a workspace role. With only Build permission on the model, paste its ID (the GUID after /datasets/ or /semanticmodels/ in its URL).") },
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { viewModel.saveModel(workspace, name) }, enabled = workspace.isNotBlank() && name.isNotBlank()) {
+        Button(
+            onClick = { viewModel.saveModel(workspace, name, modelId) },
+            enabled = !session.busy && workspace.isNotBlank() && (name.isNotBlank() || modelId.isNotBlank()),
+        ) {
             Text("Save & connect")
         }
-        OutlinedButton(onClick = viewModel::loadModels, enabled = cfg.workspaceId.isNotBlank()) { Text("Browse models") }
+        OutlinedButton(onClick = viewModel::loadModels, enabled = !session.busy && cfg.workspaceId.isNotBlank()) { Text("Browse models") }
     }
     session.models.forEach { m ->
-        TextButton(onClick = { viewModel.pickModel(m) }) { Text(m.name) }
+        TextButton(onClick = { viewModel.pickModel(m) }, enabled = !session.busy) { Text(m.name) }
     }
 }
 
@@ -157,27 +189,28 @@ private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
 private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) =
     Section("3. KPI widget (up to ${AppConfig.MAX_KPIS})") {
         if (cfg.kpis.isEmpty()) Text("No KPIs yet. Pick measures below, or type a DAX expression.")
-        cfg.kpis.forEachIndexed { i, k ->
+        cfg.kpis.forEach { k ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(k.label, style = MaterialTheme.typography.bodyLarge)
                     Text(k.expression, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = { viewModel.removeKpi(i) }) { Text("Remove") }
+                TextButton(onClick = { viewModel.removeKpi(k) }, enabled = !session.busy) { Text("Remove") }
             }
         }
         val full = cfg.kpis.size >= AppConfig.MAX_KPIS
         HorizontalDivider()
-        OutlinedButton(onClick = viewModel::loadMeasures, enabled = cfg.workspaceId.isNotBlank()) { Text("Load measures from model") }
+        OutlinedButton(onClick = viewModel::loadMeasures, enabled = !session.busy && cfg.workspaceId.isNotBlank()) { Text("Load measures from model") }
         session.measuresError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (session.measures.isNotEmpty()) {
             Text("Tap a measure to add it:", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 session.measures.forEach { m ->
-                    val added = cfg.kpis.any { it.expression.equals(com.ginqo.opsstaffing.data.Dax.measureRef(m.name), ignoreCase = true) }
+                    val expr = com.ginqo.opsstaffing.data.Dax.measureKpiExpression(m.name, m.formatString)
+                    val added = cfg.kpis.any { it.expression.equals(expr, ignoreCase = true) }
                     FilterChip(
                         selected = added,
-                        enabled = !added && !full,
+                        enabled = !added && !full && !session.busy,
                         onClick = { viewModel.addMeasureAsKpi(m) },
                         label = { Text(if (m.table.isBlank()) m.name else "${m.name} · ${m.table}") },
                     )
@@ -193,7 +226,7 @@ private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionSt
             label = { Text("DAX expression, e.g. [Open Roles] or FORMAT([Utilisation], \"0%\")") },
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(onClick = { viewModel.addKpi(label, expr); label = ""; expr = "" }, enabled = expr.isNotBlank() && !full) {
+        Button(onClick = { viewModel.addKpi(label, expr); label = ""; expr = "" }, enabled = expr.isNotBlank() && !full && !session.busy) {
             Text("Add KPI")
         }
     }
@@ -216,11 +249,19 @@ private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(140.dp),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { viewModel.preview(query) }, enabled = query.isNotBlank()) { Text("Test query") }
-        Button(onClick = { viewModel.saveTable(title, query, rows.toIntOrNull() ?: 8) }) { Text("Save") }
+        OutlinedButton(onClick = { viewModel.preview(query) }, enabled = !session.busy && query.isNotBlank()) { Text("Test query") }
+        Button(onClick = { viewModel.saveTable(title, query, rows.toIntOrNull() ?: 8) }, enabled = !session.busy) { Text("Save") }
     }
     session.previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    session.preview?.let { PreviewTable(it) }
+    session.preview?.let { p ->
+        if (p.columns.size > TableData.MAX_WIDGET_COLUMNS) {
+            Text(
+                "The widget shows only the first ${TableData.MAX_WIDGET_COLUMNS} of ${p.columns.size} columns.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        PreviewTable(p)
+    }
 }
 
 @Composable
@@ -247,13 +288,14 @@ private fun PreviewTable(t: TableData) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot) = Section("5. Refresh") {
+private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("5. Refresh") {
     Text("Background refresh every:", style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AppConfig.REFRESH_CHOICES.forEach { m ->
             FilterChip(
                 selected = cfg.refreshMinutes == m,
                 onClick = { viewModel.setRefreshMinutes(m) },
+                enabled = !session.busy,
                 label = { Text(if (m < 60) "$m min" else "${m / 60} h") },
             )
         }
@@ -262,7 +304,7 @@ private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: Widg
         "Android may run background work later than scheduled to save battery. The widget's ↻ button refreshes straight away.",
         style = MaterialTheme.typography.bodySmall,
     )
-    Button(onClick = viewModel::refreshNow) { Text("Refresh widgets now") }
+    Button(onClick = viewModel::refreshNow, enabled = !session.busy) { Text("Refresh widgets now") }
     Spacer(Modifier.width(1.dp))
     Text("Status: ${snapshot.status}" + (snapshot.statusMessage?.let { ". $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
     snapshot.kpiError?.let { Text("KPI error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

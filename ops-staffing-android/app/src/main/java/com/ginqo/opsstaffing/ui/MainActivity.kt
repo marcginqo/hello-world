@@ -13,8 +13,17 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.platform.LocalContext
 import android.os.Build
+import androidx.lifecycle.lifecycleScope
+import com.ginqo.opsstaffing.graph
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.reloadAccount()
+    }
+
 
     private val viewModel: MainViewModel by viewModels()
 
@@ -31,7 +40,13 @@ class MainActivity : ComponentActivity() {
                 else -> lightColorScheme()
             }
             MaterialTheme(colorScheme = colors) {
-                MainScreen(viewModel = viewModel, onSignIn = { viewModel.signIn(this) })
+                MainScreen(
+                    viewModel = viewModel,
+                    onSignIn = {
+                        // The activity runs the interactive sign-in in its own scope, so the ViewModel never holds it.
+                        lifecycleScope.launch { viewModel.signIn { graph.auth.signIn(this@MainActivity) } }
+                    },
+                )
             }
         }
     }

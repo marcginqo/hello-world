@@ -45,6 +45,21 @@ class PowerBiClientTest {
         assertEquals("/v1.0/myorg/groups/ws-1/datasets", server.takeRequest().url.encodedPath)
     }
 
+    @Test fun daxErrorOn400PutsPowerBiMessageFirst() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(400).body(
+                """{"error":{"code":"DatasetExecuteQueriesError","pbi.error":{"details":[{"code":"DetailsMessage","detail":{"value":"Failed to resolve name 'Nope'."}}]}}}"""
+            ).build()
+        )
+        try {
+            client.executeQuery("tok", "ws", "ds", "EVALUATE ROW(\"k0\", [Nope])")
+            fail("expected error")
+        } catch (e: PowerBiQueryException) {
+            assertEquals(400, e.httpCode)
+            assertEquals("Failed to resolve name 'Nope'.", e.message!!.lineSequence().first())
+        }
+    }
+
     @Test fun httpErrorCarriesCodeAndHint() = runTest {
         server.enqueue(MockResponse.Builder().code(403).body("""{"error":{"code":"PowerBINotAuthorizedException"}}""").build())
         try {

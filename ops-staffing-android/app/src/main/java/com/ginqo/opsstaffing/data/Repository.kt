@@ -20,6 +20,8 @@ class Repository(context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val defaultConfig = AppConfig(
+        clientId = BuildConfig.ENTRA_CLIENT_ID,
+        tenant = BuildConfig.ENTRA_TENANT,
         workspaceId = BuildConfig.DEFAULT_WORKSPACE_ID,
         modelName = BuildConfig.DEFAULT_MODEL_NAME,
         semanticModelId = BuildConfig.DEFAULT_SEMANTIC_MODEL_ID,

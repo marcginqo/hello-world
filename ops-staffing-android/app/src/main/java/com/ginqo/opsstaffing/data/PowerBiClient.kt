@@ -80,8 +80,11 @@ class PowerBiClient(
     }
 
     private fun describeHttpError(code: Int, detail: String?): String {
+        // A 400 is usually a DAX error. Put Power BI's own message first so a one-line widget status shows it.
+        if (code == 400 && !detail.isNullOrBlank()) return "$detail\n(Power BI returned HTTP 400.)"
         val hint = when (code) {
-            401 -> "Not authorized. Sign in again, and check that the app registration has the Power BI permission Dataset.Read.All."
+            401 -> "Not authorized. Sign in again, check that the app registration has the Power BI permission Dataset.Read.All, " +
+                "and that you're a member of the workspace (needed to look the model up by name)."
             403 -> "Access denied. You need Build permission on the semantic model, and a Power BI admin must turn on the tenant setting \"Semantic Model Execute Queries REST API\"."
             404 -> "Workspace or semantic model not found. Check the workspace ID and model name."
             429 -> "Too many requests. Power BI allows about 120 queries a minute per user."
@@ -107,7 +110,10 @@ class PowerBiClient(
 
 private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
-        override fun onResponse(call: Call, response: Response) = cont.resume(response)
+        override fun onResponse(call: Call, response: Response) {
+            // If the coroutine was cancelled meanwhile, close the response so the connection isn't leaked.
+            cont.resume(response) { _, value, _ -> value.close() }
+        }
         override fun onFailure(call: Call, e: IOException) {
             if (!cont.isCancelled) cont.resumeWithException(e)
         }

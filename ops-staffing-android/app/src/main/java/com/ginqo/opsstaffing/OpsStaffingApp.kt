@@ -10,7 +10,7 @@ import com.ginqo.opsstaffing.work.Refresher
 /** Holds the app's singletons. Widgets, workers and the activity all get them from here. */
 class OpsStaffingApp : Application() {
     val repository by lazy { Repository(this) }
-    val auth by lazy { AuthManager(this) }
+    val auth by lazy { AuthManager(this, repository) }
     val powerBi by lazy { PowerBiClient() }
     val refresher by lazy { Refresher(this, repository, auth, powerBi) }
 }

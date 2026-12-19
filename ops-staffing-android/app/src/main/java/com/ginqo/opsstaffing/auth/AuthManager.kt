@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Base64
 import com.ginqo.opsstaffing.BuildConfig
+import com.ginqo.opsstaffing.data.AppConfig
+import com.ginqo.opsstaffing.data.Repository
 import com.microsoft.identity.client.AcquireTokenSilentParameters
 import com.microsoft.identity.client.AuthenticationCallback
 import com.microsoft.identity.client.IAccount
@@ -14,6 +16,7 @@ import com.microsoft.identity.client.PublicClientApplication
 import com.microsoft.identity.client.SignInParameters
 import com.microsoft.identity.client.exception.MsalException
 import com.microsoft.identity.client.exception.MsalUiRequiredException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -41,17 +44,18 @@ sealed interface TokenResult {
 
 /**
  * Wraps MSAL in single-account mode. The MSAL config is written at runtime so that:
- *  - the client ID and tenant come from local.properties (through BuildConfig), and
+ *  - the client ID and tenant come from the in-app settings (which default to local.properties), and
  *  - the redirect URI uses the signature hash of the key that actually signed the build.
  */
-class AuthManager(private val context: Context) {
+class AuthManager(private val context: Context, private val repository: Repository) {
 
     private val mutex = Mutex()
-    @Volatile private var app: ISingleAccountPublicClientApplication? = null
+    /** The MSAL app and the client ID + tenant it was built for. It's rebuilt when either changes. */
+    @Volatile private var app: Pair<AuthSettings, ISingleAccountPublicClientApplication>? = null
 
-    val isConfigured: Boolean
-        get() = CLIENT_ID_REGEX.matches(BuildConfig.ENTRA_CLIENT_ID) &&
-            BuildConfig.ENTRA_CLIENT_ID != "00000000-0000-0000-0000-000000000000"
+    private data class AuthSettings(val clientId: String, val tenant: String)
+
+    private fun AppConfig.authSettings() = AuthSettings(clientId.trim(), tenant.trim().ifBlank { "organizations" })
 
     /** The redirect URI to register in Entra ID (Authentication > Add a platform > Android shows it in this form). */
     val redirectUri: String by lazy {
@@ -62,19 +66,21 @@ class AuthManager(private val context: Context) {
     val signatureHash: String by lazy { computeSignatureHash(context) }
 
     private suspend fun app(): ISingleAccountPublicClientApplication {
-        app?.let { return it }
+        val settings = repository.currentConfig().authSettings()
+        app?.let { (s, a) -> if (s == settings) return a }
         return mutex.withLock {
-            app ?: withContext(Dispatchers.IO) {
-                check(isConfigured) { "Set entra.clientId in local.properties and rebuild the app." }
+            app?.let { (s, a) -> if (s == settings) return@withLock a }
+            withContext(Dispatchers.IO) {
+                check(isValidClientId(settings.clientId)) { "Enter the Application (client) ID of your Entra app registration first." }
                 val file = File(context.noBackupFilesDir, "msal_config.json")
-                file.writeText(msalConfigJson())
+                file.writeText(msalConfigJson(settings))
                 PublicClientApplication.createSingleAccountPublicClientApplication(context, file)
-            }.also { app = it }
+            }.also { app = settings to it }
         }
     }
 
-    private fun msalConfigJson(): String {
-        val tenant = BuildConfig.ENTRA_TENANT.ifBlank { "organizations" }
+    private fun msalConfigJson(settings: AuthSettings): String {
+        val tenant = settings.tenant
         val audience = when (tenant.lowercase()) {
             "organizations" -> buildJsonObject { put("type", "AzureADMultipleOrgs") }
             "common" -> buildJsonObject { put("type", "AzureADandPersonalMicrosoftAccount") }
@@ -84,7 +90,7 @@ class AuthManager(private val context: Context) {
             }
         }
         return buildJsonObject {
-            put("client_id", BuildConfig.ENTRA_CLIENT_ID)
+            put("client_id", settings.clientId)
             put("authorization_user_agent", "DEFAULT")
             put("redirect_uri", redirectUri)
             put("account_mode", "SINGLE")
@@ -105,20 +111,28 @@ class AuthManager(private val context: Context) {
 
     /** The signed-in account, or null. Safe to call from any thread. */
     suspend fun currentAccount(): IAccount? {
-        if (!isConfigured) return null
-        return runCatching {
+        if (!isConfigured()) return null
+        return try {
             val a = app()
             withContext(Dispatchers.IO) { a.currentAccount?.currentAccount }
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
-    /** Interactive sign-in. Call it from the foreground activity. */
-    suspend fun signIn(activity: Activity, loginHint: String?): IAccount {
+    /**
+     * Interactive sign-in. Call it from the foreground activity.
+     * If MSAL still holds an account whose session expired, this re-authenticates that account with signInAgain:
+     * single-account signIn() refuses while an account exists.
+     */
+    suspend fun signIn(activity: Activity): IAccount {
         val a = app()
+        val existing = withContext(Dispatchers.IO) { a.currentAccount?.currentAccount }
         return suspendCancellableCoroutine { cont ->
             val params = SignInParameters.builder()
                 .withActivity(activity)
-                .withLoginHint(loginHint?.takeIf { it.isNotBlank() })
                 .withScopes(SCOPES)
                 .withCallback(object : AuthenticationCallback {
                     override fun onSuccess(result: IAuthenticationResult) {
@@ -132,19 +146,23 @@ class AuthManager(private val context: Context) {
                     }
                 })
                 .build()
-            a.signIn(params)
+            if (existing != null) a.signInAgain(params) else a.signIn(params)
         }
     }
 
+    /** Signs out of MSAL. Throws if MSAL couldn't remove the account, for example because of a broker error. */
     suspend fun signOut() {
-        if (!isConfigured) return
+        if (!isConfigured()) return
         val a = app()
-        withContext(Dispatchers.IO) { runCatching { a.signOut() } }
+        val removed = withContext(Dispatchers.IO) { a.signOut() }
+        if (!removed && withContext(Dispatchers.IO) { a.currentAccount?.currentAccount } != null) {
+            throw IllegalStateException("Couldn't sign out. Try again.")
+        }
     }
 
     /** Gets a token from the cache or a refresh token, with no UI. Background work uses this. */
     suspend fun acquireTokenSilently(): TokenResult {
-        if (!isConfigured) return TokenResult.SignInRequired("The app has no Entra client ID configured.")
+        if (!isConfigured()) return TokenResult.SignInRequired("The app has no Entra client ID yet.")
         return try {
             val a = app()
             withContext(Dispatchers.IO) {
@@ -158,6 +176,8 @@ class AuthManager(private val context: Context) {
                 val result = a.acquireTokenSilent(params)
                 TokenResult.Success(result.accessToken, account.username)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: MsalUiRequiredException) {
             TokenResult.SignInRequired(e.message ?: "Sign in again")
         } catch (e: MsalException) {
@@ -167,6 +187,9 @@ class AuthManager(private val context: Context) {
         }
     }
 
+    /** True when a valid-looking client ID has been entered. */
+    suspend fun isConfigured(): Boolean = isValidClientId(repository.currentConfig().clientId)
+
     class SignInCancelledException : Exception("Sign-in cancelled")
 
     companion object {
@@ -174,6 +197,9 @@ class AuthManager(private val context: Context) {
         val SCOPES = listOf("https://analysis.windows.net/powerbi/api/Dataset.Read.All")
 
         private val CLIENT_ID_REGEX = Regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+
+        fun isValidClientId(id: String): Boolean =
+            CLIENT_ID_REGEX.matches(id.trim()) && id.trim() != "00000000-0000-0000-0000-000000000000"
 
         @Suppress("DEPRECATION")
         fun computeSignatureHash(context: Context): String {

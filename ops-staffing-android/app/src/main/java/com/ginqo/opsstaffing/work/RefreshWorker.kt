@@ -11,13 +11,14 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.ginqo.opsstaffing.graph
+import com.ginqo.opsstaffing.widget.hasAnyWidget
 import java.util.concurrent.TimeUnit
 
 class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result =
-        when (applicationContext.graph.refresher.refresh()) {
-            Refresher.Outcome.SUCCESS -> Result.success()
+        when (applicationContext.graph.refresher.refresh().outcome) {
+            Refresher.Outcome.SUCCESS, Refresher.Outcome.NOT_CONFIGURED -> Result.success()
             Refresher.Outcome.FAILED -> Result.failure()
             Refresher.Outcome.RETRY -> if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
         }
@@ -31,8 +32,12 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        /** Schedules the periodic refresh. Pass [replace] = true when the interval changes. */
+        /**
+         * Schedules the periodic refresh, but only while at least one widget is on the home screen.
+         * Pass [replace] = true when the interval changes.
+         */
         fun schedule(context: Context, minutes: Int, replace: Boolean = false) {
+            if (!hasAnyWidget(context)) return
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(
                 minutes.coerceAtLeast(15).toLong(), TimeUnit.MINUTES
             ).setConstraints(networkConstraint).build()
@@ -43,8 +48,9 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             )
         }
 
-        /** Refreshes once, as soon as possible. The widget's refresh button and app events use this. */
+        /** Refreshes once, as soon as possible. The widget's refresh button and settings changes use this. */
         fun refreshNow(context: Context) {
+            if (!hasAnyWidget(context)) return
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
                 .setConstraints(networkConstraint)
                 .build()

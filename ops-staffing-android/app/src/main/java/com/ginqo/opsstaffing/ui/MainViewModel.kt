@@ -1,6 +1,5 @@
 package com.ginqo.opsstaffing.ui
 
-import android.app.Activity
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,7 +15,10 @@ import com.ginqo.opsstaffing.data.TableData
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.graph
 import com.ginqo.opsstaffing.widget.updateAllWidgets
+import com.ginqo.opsstaffing.work.Refresher
 import com.ginqo.opsstaffing.work.RefreshWorker
+import com.microsoft.identity.client.IAccount
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,8 @@ import kotlinx.coroutines.launch
 
 data class SessionState(
     val account: String? = null,
+    /** MSAL still has the account, but its session expired and it needs an interactive sign-in. */
+    val needsReauth: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
     val models: List<SemanticModel> = emptyList(),
@@ -48,33 +52,67 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _session = MutableStateFlow(SessionState())
     val session: StateFlow<SessionState> = _session.asStateFlow()
 
-    init {
-        viewModelScope.launch { _session.update { it.copy(account = auth.currentAccount()?.username) } }
+    /** How many actions are running. The UI is busy while this is above zero. */
+    private var busyCount = 0
+
+    /** Re-reads the signed-in account. The activity calls this on resume, for example after a sign-in finished in the background. */
+    fun reloadAccount() {
+        viewModelScope.launch {
+            val account = auth.currentAccount()?.username
+            _session.update { it.copy(account = account, needsReauth = if (account == null) false else it.needsReauth) }
+        }
     }
 
     fun dismissMessage() = _session.update { it.copy(message = null) }
 
-    fun signIn(activity: Activity) = launchBusy {
-        val account = auth.signIn(activity, loginHint = null)
-        _session.update { it.copy(account = account.username, message = "Signed in as ${account.username}") }
+    /**
+     * Runs the interactive sign-in. [interactive] runs in the activity's scope (see MainActivity),
+     * so the view model never holds on to the activity.
+     */
+    suspend fun signIn(interactive: suspend () -> IAccount) = busy {
+        val account = interactive()
+        _session.update { it.copy(account = account.username, needsReauth = false, message = "Signed in as ${account.username}") }
         RefreshWorker.schedule(getApplication(), repo.currentConfig().refreshMinutes)
         RefreshWorker.refreshNow(getApplication())
     }
 
     fun signOut() = launchBusy {
-        auth.signOut()
-        RefreshWorker.cancelAll(getApplication())
-        repo.saveSnapshot(WidgetSnapshot(status = WidgetSnapshot.Status.SIGN_IN_REQUIRED))
-        updateAllWidgets(getApplication())
+        graph.refresher.signOut()
         _session.update { SessionState(message = "Signed out. Cached data was cleared.") }
     }
 
-    fun saveModel(workspaceId: String, modelName: String) = launchBusy {
-        repo.updateConfig { it.copy(workspaceId = workspaceId.trim(), modelName = modelName.trim()) }
+    /** Saves the Entra app registration details. Changing them signs out the current account first. */
+    fun saveAuth(clientId: String, tenant: String) = launchBusy {
+        val cfg = repo.currentConfig()
+        val newClientId = clientId.trim()
+        val newTenant = tenant.trim()
+        if (cfg.clientId.trim() == newClientId && cfg.tenant.trim() == newTenant) return@launchBusy
+        if (!AuthManager.isValidClientId(newClientId)) {
+            _session.update { it.copy(message = "The client ID should be a GUID, like 1b2c3d4e-...") }
+            return@launchBusy
+        }
+        if (auth.currentAccount() != null) graph.refresher.signOut()
+        repo.updateConfig { it.copy(clientId = newClientId, tenant = newTenant) }
+        _session.update { SessionState(message = "App registration saved. Now sign in.") }
+    }
+
+    /**
+     * Saves the workspace and model. If [modelId] is given, it's used as is. This is needed by users with
+     * only a direct Build share on the model, who can't list the workspace's models.
+     */
+    fun saveModel(workspaceId: String, modelName: String, modelId: String) = launchBusy {
+        val before = repo.currentConfig()
+        val after = repo.updateConfig {
+            it.copy(workspaceId = workspaceId.trim(), modelName = modelName.trim(), semanticModelId = modelId.trim())
+        }
+        val modelChanged = before.workspaceId != after.workspaceId || before.semanticModelId != after.semanticModelId ||
+            before.modelName != after.modelName
+        if (modelChanged) clearCachedData()
         _session.update { it.copy(measures = emptyList(), measuresError = null) }
         val token = tokenOrMessage() ?: return@launchBusy
         val id = graph.refresher.resolveModelId(token, repo.currentConfig())
-        _session.update { it.copy(message = "Connected to \"${modelName.trim()}\" ($id)") }
+        _session.update { it.copy(message = "Connected to \"${after.modelName}\" ($id)") }
+        if (modelChanged) RefreshWorker.refreshNow(getApplication())
     }
 
     fun loadModels() = launchBusy {
@@ -85,7 +123,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickModel(model: SemanticModel) = launchBusy {
         repo.updateConfig { it.copy(modelName = model.name, semanticModelId = model.id) }
+        clearCachedData()
         _session.update { it.copy(models = emptyList(), measures = emptyList(), message = "Using \"${model.name}\"") }
+        RefreshWorker.refreshNow(getApplication())
     }
 
     /** Lists the model's measures with INFO.VIEW.MEASURES(), so the user can tap one to make it a KPI. */
@@ -100,6 +140,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(measures = measures, measuresError = if (measures.isEmpty()) "The model has no visible measures." else null)
             }
         }.onFailure { e ->
+            if (e is CancellationException) throw e
             _session.update {
                 it.copy(
                     measures = emptyList(),
@@ -112,22 +153,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addKpi(label: String, expression: String) = launchBusy {
         if (expression.isBlank()) return@launchBusy
         repo.updateConfig { c ->
-            if (c.kpis.size >= AppConfig.MAX_KPIS) c
-            else c.copy(kpis = c.kpis + KpiDef(label.ifBlank { expression.trim().trim('[', ']') }.trim(), expression.trim()))
+            val kpi = KpiDef(label.ifBlank { expression.trim().trim('[', ']') }.trim(), expression.trim())
+            if (c.kpis.size >= AppConfig.MAX_KPIS || kpi in c.kpis) c else c.copy(kpis = c.kpis + kpi)
         }
         RefreshWorker.refreshNow(getApplication())
     }
 
-    fun addMeasureAsKpi(m: MeasureInfo) = addKpi(m.name, Dax.measureRef(m.name))
+    /** Adds a measure as a KPI. Its format string, if any, is applied with FORMAT so the widget shows 87% rather than 0.87. */
+    fun addMeasureAsKpi(m: MeasureInfo) = addKpi(m.name, Dax.measureKpiExpression(m.name, m.formatString))
 
-    fun removeKpi(index: Int) = launchBusy {
-        repo.updateConfig { c -> c.copy(kpis = c.kpis.filterIndexed { i, _ -> i != index }) }
-        repo.updateSnapshot { s -> s.copy(kpis = s.kpis.filterIndexed { i, _ -> i != index }) }
+    /** Removes a KPI by value, not by position, so a double tap or a concurrent change can't remove the wrong one. */
+    fun removeKpi(kpi: KpiDef) = launchBusy {
+        repo.updateConfig { c -> c.copy(kpis = c.kpis - kpi) }
+        repo.updateSnapshot { s ->
+            val i = s.kpiSource.indexOf(kpi)
+            if (i < 0 || s.kpis.size != s.kpiSource.size) s
+            else s.copy(kpis = s.kpis.filterIndexed { j, _ -> j != i }, kpiSource = s.kpiSource - kpi)
+        }
         updateAllWidgets(getApplication())
+        RefreshWorker.refreshNow(getApplication())
     }
 
     fun saveTable(title: String, query: String, maxRows: Int) = launchBusy {
-        repo.updateConfig { it.copy(tableTitle = title.trim(), tableQuery = query.trim(), tableMaxRows = maxRows.coerceIn(1, 50)) }
+        val q = query.trim()
+        repo.updateConfig { it.copy(tableTitle = title.trim(), tableQuery = q, tableMaxRows = maxRows.coerceIn(1, 50)) }
+        // Don't show the old query's rows under the new settings while the new query runs.
+        repo.updateSnapshot { s -> if (s.tableSource == q) s else s.copy(table = null, tableSource = "", tableError = null) }
+        updateAllWidgets(getApplication())
         RefreshWorker.refreshNow(getApplication())
         _session.update { it.copy(message = "Table widget saved") }
     }
@@ -140,7 +192,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val modelId = graph.refresher.resolveModelId(token, cfg)
         runCatching { graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, query.trim()) }
             .onSuccess { t -> _session.update { it.copy(preview = t.toTableData(20)) } }
-            .onFailure { e -> _session.update { it.copy(previewError = e.message) } }
+            .onFailure { e ->
+                if (e is CancellationException) throw e
+                _session.update { it.copy(previewError = e.message) }
+            }
     }
 
     fun setRefreshMinutes(minutes: Int) = launchBusy {
@@ -149,16 +204,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshNow() = launchBusy {
-        when (graph.refresher.refresh()) {
-            com.ginqo.opsstaffing.work.Refresher.Outcome.SUCCESS -> _session.update { it.copy(message = "Widgets refreshed") }
-            else -> _session.update { it.copy(message = snapshot.value.statusMessage ?: "Refresh failed") }
+        val result = graph.refresher.refresh()
+        val message = when (result.outcome) {
+            Refresher.Outcome.SUCCESS -> result.message?.let { "Refreshed, with problems: $it" } ?: "Widgets refreshed"
+            else -> result.message ?: "Refresh failed"
         }
+        if (result.outcome == Refresher.Outcome.FAILED && auth.currentAccount() != null &&
+            snapshot.value.status == WidgetSnapshot.Status.SIGN_IN_REQUIRED
+        ) {
+            _session.update { it.copy(needsReauth = true) }
+        }
+        _session.update { it.copy(message = message) }
+    }
+
+    private suspend fun clearCachedData() {
+        repo.updateSnapshot { it.copy(kpis = emptyList(), kpiSource = emptyList(), table = null, tableSource = "", kpiError = null, tableError = null) }
+        updateAllWidgets(getApplication())
     }
 
     private suspend fun tokenOrMessage(): String? = when (val t = auth.acquireTokenSilently()) {
         is TokenResult.Success -> t.accessToken
         is TokenResult.SignInRequired -> {
-            _session.update { it.copy(account = null, message = "Please sign in first (${t.reason})") }
+            // MSAL may still hold the account (expired session). Keep it, and offer "Sign in again" instead.
+            val account = auth.currentAccount()?.username
+            _session.update {
+                it.copy(
+                    account = account,
+                    needsReauth = account != null,
+                    message = if (account != null) "Your session expired. Sign in again." else "Please sign in first.",
+                )
+            }
             null
         }
         is TokenResult.Failure -> {
@@ -168,19 +243,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun launchBusy(block: suspend () -> Unit) {
-        viewModelScope.launch {
-            _session.update { it.copy(busy = true) }
-            try {
-                block()
-            } catch (e: AuthManager.SignInCancelledException) {
-                _session.update { it.copy(message = "Sign-in cancelled") }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _session.update { it.copy(message = e.message ?: e.javaClass.simpleName) }
-            } finally {
-                _session.update { it.copy(busy = false) }
-            }
+        viewModelScope.launch { busy(block) }
+    }
+
+    private suspend fun busy(block: suspend () -> Unit) {
+        busyCount++
+        _session.update { it.copy(busy = true) }
+        try {
+            block()
+        } catch (e: AuthManager.SignInCancelledException) {
+            _session.update { it.copy(message = "Sign-in cancelled") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _session.update { it.copy(message = e.message ?: e.javaClass.simpleName) }
+        } finally {
+            busyCount--
+            _session.update { it.copy(busy = busyCount > 0) }
         }
+    }
+
+    init {
+        reloadAccount()
     }
 }

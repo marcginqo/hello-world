@@ -59,6 +59,11 @@ class TableWidgetReceiver : GlanceAppWidgetReceiver() {
         super.onEnabled(context)
         onWidgetEnabled(context, goAsync())
     }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        onWidgetDisabled(context)
+    }
 }
 
 @Composable
@@ -71,7 +76,7 @@ private fun TableContent(title: String, snapshot: WidgetSnapshot) {
             .background(GlanceTheme.colors.widgetBackground)
             .padding(12.dp),
     ) {
-        WidgetHeader(title, snapshot)
+        WidgetHeader(title, snapshot.tableUpdatedAt)
         Spacer(GlanceModifier.height(6.dp))
         val table = snapshot.table
         val message = when {

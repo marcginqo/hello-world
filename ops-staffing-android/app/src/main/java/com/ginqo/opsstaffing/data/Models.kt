@@ -12,6 +12,10 @@ data class KpiDef(
 /** Settings the user can change in the app. They're stored as JSON in DataStore. */
 @Serializable
 data class AppConfig(
+    /** Application (client) ID of the Entra ID app registration. */
+    val clientId: String = "",
+    /** Entra tenant: a GUID, a verified domain such as contoso.com, or "organizations". */
+    val tenant: String = "",
     val workspaceId: String = "",
     val modelName: String = "",
     /** The semantic model ID, looked up from [modelName]. Cleared when the workspace or name changes. */
@@ -35,9 +39,16 @@ data class AppConfig(
 data class KpiValue(val label: String, val display: String)
 
 @Serializable
-data class TableData(val columns: List<String>, val rows: List<List<String>>) {
+data class TableData(
+    val columns: List<String>,
+    val rows: List<List<String>>,
+    /** Columns left out because the widget can't show them (Glance allows at most 10 children per row). */
+    val droppedColumns: Int = 0,
+) {
     companion object {
         val EMPTY = TableData(emptyList(), emptyList())
+        /** The most columns a widget row can show. */
+        const val MAX_WIDGET_COLUMNS = 6
     }
 }
 
@@ -45,11 +56,17 @@ data class TableData(val columns: List<String>, val rows: List<List<String>>) {
 @Serializable
 data class WidgetSnapshot(
     val kpis: List<KpiValue> = emptyList(),
+    /** The KPI definitions [kpis] were computed from, so stale values are never shown under new definitions. */
+    val kpiSource: List<KpiDef> = emptyList(),
     val kpiError: String? = null,
+    /** Epoch millis when [kpis] were last fetched successfully, or 0. */
+    val kpisUpdatedAt: Long = 0L,
     val table: TableData? = null,
+    /** The DAX query [table] came from. */
+    val tableSource: String = "",
     val tableError: String? = null,
-    /** Epoch millis of the last successful refresh, or 0 if there hasn't been one. */
-    val updatedAt: Long = 0L,
+    /** Epoch millis when [table] was last fetched successfully, or 0. */
+    val tableUpdatedAt: Long = 0L,
     /** The last refresh attempt failed as a whole: signed out, network down, and so on. */
     val status: Status = Status.NOT_CONFIGURED,
     val statusMessage: String? = null,
@@ -59,7 +76,13 @@ data class WidgetSnapshot(
 }
 
 /** A measure in the semantic model, as listed by INFO.VIEW.MEASURES(). */
-data class MeasureInfo(val table: String, val name: String, val displayFolder: String = "")
+data class MeasureInfo(
+    val table: String,
+    val name: String,
+    val displayFolder: String = "",
+    /** The measure's static format string, e.g. "0.0%" or "\$#,0". Blank for dynamic or default formats. */
+    val formatString: String = "",
+)
 
 /** A semantic model (dataset) in a workspace. */
 @Serializable

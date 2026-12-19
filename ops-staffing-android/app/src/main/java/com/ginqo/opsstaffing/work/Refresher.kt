@@ -11,6 +11,7 @@ import com.ginqo.opsstaffing.data.PowerBiQueryException
 import com.ginqo.opsstaffing.data.QueryResults
 import com.ginqo.opsstaffing.data.QueryTable
 import com.ginqo.opsstaffing.data.Repository
+import com.ginqo.opsstaffing.data.TableData
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.data.WidgetSnapshot.Status
 import com.ginqo.opsstaffing.widget.updateAllWidgets
@@ -20,7 +21,8 @@ import java.io.IOException
 
 /**
  * Fetches fresh numbers and saves them for the widgets. The background worker and the app's
- * "Refresh widgets now" button both call it. A mutex stops two refreshes from running at once.
+ * "Refresh widgets now" button both call it. A mutex stops two refreshes from running at once, and
+ * stops sign-out from racing with a refresh that's in progress.
  */
 class Refresher(
     private val context: Context,
@@ -30,90 +32,160 @@ class Refresher(
 ) {
     private val mutex = Mutex()
 
-    enum class Outcome { SUCCESS, RETRY, FAILED }
+    enum class Outcome { SUCCESS, NOT_CONFIGURED, RETRY, FAILED }
 
-    suspend fun refresh(now: () -> Long = System::currentTimeMillis): Outcome = mutex.withLock {
-        val outcome = doRefresh(now)
+    /** The result of one refresh. [message] says what went wrong, if anything. */
+    data class Result(val outcome: Outcome, val message: String? = null)
+
+    suspend fun refresh(now: () -> Long = System::currentTimeMillis): Result = mutex.withLock {
+        val result = doRefresh(now)
         updateAllWidgets(context)
-        outcome
+        result
     }
 
-    private suspend fun doRefresh(now: () -> Long): Outcome {
+    /**
+     * Signs out and deletes the cached data. It takes the same lock as [refresh], so a refresh that's
+     * already running finishes first and its results are then cleared, not written back afterwards.
+     */
+    suspend fun signOut() = mutex.withLock {
+        auth.signOut()
+        RefreshWorker.cancelAll(context)
+        repository.saveSnapshot(WidgetSnapshot(status = Status.SIGN_IN_REQUIRED))
+        updateAllWidgets(context)
+    }
+
+    private suspend fun doRefresh(now: () -> Long): Result {
         val config = repository.currentConfig()
         if (!config.hasWidgetContent || config.workspaceId.isBlank()) {
             repository.updateSnapshot {
                 it.copy(status = Status.NOT_CONFIGURED, statusMessage = "Open the app to choose what to show")
             }
-            return Outcome.SUCCESS
+            return Result(Outcome.NOT_CONFIGURED, "Nothing to refresh yet. Add a KPI or a table query first.")
         }
 
         val token = when (val t = auth.acquireTokenSilently()) {
             is TokenResult.Success -> t.accessToken
             is TokenResult.SignInRequired -> {
-                repository.updateSnapshot { it.copy(status = Status.SIGN_IN_REQUIRED, statusMessage = "Tap to sign in") }
-                return Outcome.FAILED
+                // Don't keep showing business data on the home screen once the session is gone.
+                repository.saveSnapshot(WidgetSnapshot(status = Status.SIGN_IN_REQUIRED, statusMessage = t.reason))
+                return Result(Outcome.FAILED, "Sign in again (${t.reason})")
             }
             is TokenResult.Failure -> {
                 repository.updateSnapshot { it.copy(status = Status.ERROR, statusMessage = t.message) }
-                return Outcome.RETRY
+                return Result(Outcome.RETRY, t.message)
             }
         }
 
         return try {
-            val modelId = resolveModelId(token, config)
-            val kpiResult = if (config.kpis.isEmpty()) null else runCatching { fetchKpis(token, config, modelId) }
-            val tableResult = if (config.tableQuery.isBlank()) null else runCatching {
-                powerBi.executeQuery(token, config.workspaceId, modelId, config.tableQuery)
-                    .toTableData(config.tableMaxRows)
+            var modelId = resolveModelId(token, config)
+            var fetched = fetchAll(token, config, modelId)
+            // A 404 on a looked-up ID usually means the model was republished under the same name with a new ID.
+            if (fetched.errors.any { it is PowerBiQueryException && it.httpCode == 404 } && config.modelName.isNotBlank()) {
+                val freshId = resolveModelId(token, config.copy(semanticModelId = ""))
+                if (freshId != modelId) {
+                    modelId = freshId
+                    fetched = fetchAll(token, config, modelId)
+                }
             }
 
-            // A network failure in either query means the whole refresh is worth retrying.
-            val ioError = listOfNotNull(kpiResult?.exceptionOrNull(), tableResult?.exceptionOrNull())
-                .firstOrNull { it is IOException }
-            if (ioError != null) throw ioError
-            // A 401 from the API means the cached token is no good. Report it like any other auth error.
-            val authError = listOfNotNull(kpiResult?.exceptionOrNull(), tableResult?.exceptionOrNull())
-                .filterIsInstance<PowerBiQueryException>().firstOrNull { it.httpCode == 401 }
-            if (authError != null) throw authError
+            fetched.errors.firstOrNull { it is IOException }?.let { throw it }
+            fetched.errors.filterIsInstance<PowerBiQueryException>().firstOrNull { it.httpCode == 401 }?.let { throw it }
+
+            // Settings may have changed while the queries ran. Then don't save results for the old settings.
+            // The change has already queued a new refresh.
+            val latest = repository.currentConfig()
+            val kpisCurrent = latest.kpis == config.kpis
+            val tableCurrent = latest.tableQuery == config.tableQuery
+            val time = now()
 
             repository.updateSnapshot { old ->
-                val anySuccess = (kpiResult?.isSuccess == true) || (tableResult?.isSuccess == true)
-                old.copy(
-                    kpis = kpiResult?.getOrNull() ?: if (config.kpis.isEmpty()) emptyList() else old.kpis,
-                    kpiError = kpiResult?.exceptionOrNull()?.let(::friendly),
-                    table = tableResult?.getOrNull() ?: if (config.tableQuery.isBlank()) null else old.table,
-                    tableError = tableResult?.exceptionOrNull()?.let(::friendly),
-                    updatedAt = if (anySuccess) now() else old.updatedAt,
-                    status = if (anySuccess) Status.OK else Status.ERROR,
-                    statusMessage = if (anySuccess) null else "Query failed. Open the app for details",
+                var s = old
+                if (kpisCurrent) s = when {
+                    config.kpis.isEmpty() -> s.copy(kpis = emptyList(), kpiSource = emptyList(), kpiError = null)
+                    fetched.kpis != null -> s.copy(
+                        kpis = fetched.kpis.values, kpiSource = config.kpis,
+                        kpiError = fetched.kpis.error, kpisUpdatedAt = time,
+                    )
+                    else -> s.copy(
+                        kpis = if (old.kpiSource == config.kpis) old.kpis else emptyList(),
+                        kpiError = fetched.kpiError?.let(::friendly),
+                    )
+                }
+                if (tableCurrent) s = when {
+                    config.tableQuery.isBlank() -> s.copy(table = null, tableSource = "", tableError = null)
+                    fetched.table != null -> s.copy(
+                        table = fetched.table, tableSource = config.tableQuery, tableError = null, tableUpdatedAt = time,
+                    )
+                    else -> s.copy(
+                        table = if (old.tableSource == config.tableQuery) old.table else null,
+                        tableError = fetched.tableError?.let(::friendly),
+                    )
+                }
+                s.copy(
+                    status = if (fetched.anySuccess) Status.OK else Status.ERROR,
+                    statusMessage = if (fetched.anySuccess) null else fetched.errors.firstOrNull()?.let(::friendly),
                 )
             }
-            Outcome.SUCCESS
+
+            val retryable = fetched.errors.any { it is PowerBiQueryException && it.isTransient }
+            val message = fetched.errors.firstOrNull()?.let(::friendly) ?: fetched.kpis?.error
+            when {
+                retryable -> Result(Outcome.RETRY, message)
+                !fetched.anySuccess -> Result(Outcome.FAILED, message)
+                else -> Result(Outcome.SUCCESS, message)
+            }
         } catch (e: IOException) {
             repository.updateSnapshot { it.copy(status = Status.ERROR, statusMessage = "Offline. Showing the last data") }
-            Outcome.RETRY
+            Result(Outcome.RETRY, "Network error: ${e.message}")
         } catch (e: PowerBiQueryException) {
             repository.updateSnapshot { it.copy(status = Status.ERROR, statusMessage = e.message) }
-            if (e.httpCode == 429 || (e.httpCode ?: 0) >= 500) Outcome.RETRY else Outcome.FAILED
+            Result(if (e.isTransient) Outcome.RETRY else Outcome.FAILED, e.message)
         }
     }
 
-    /** Fetches every KPI in a single query. If that query fails, each KPI runs on its own so one bad expression can't blank the rest. */
-    private suspend fun fetchKpis(token: String, config: AppConfig, modelId: String): List<KpiValue> {
+    private class KpiFetch(val values: List<KpiValue>, val error: String?)
+
+    private class Fetched(
+        val kpis: KpiFetch?, val kpiError: Throwable?,
+        val table: TableData?, val tableError: Throwable?,
+    ) {
+        val errors = listOfNotNull(kpiError, tableError)
+        val anySuccess = kpis != null || table != null
+    }
+
+    private suspend fun fetchAll(token: String, config: AppConfig, modelId: String): Fetched {
+        val kpi = if (config.kpis.isEmpty()) null else runCatching { fetchKpis(token, config, modelId) }
+        val table = if (config.tableQuery.isBlank()) null else runCatching {
+            powerBi.executeQuery(token, config.workspaceId, modelId, config.tableQuery)
+                .toTableData(config.tableMaxRows, TableData.MAX_WIDGET_COLUMNS)
+        }
+        return Fetched(kpi?.getOrNull(), kpi?.exceptionOrNull(), table?.getOrNull(), table?.exceptionOrNull())
+    }
+
+    /**
+     * Fetches every KPI in a single query. If that fails with a DAX error, each KPI runs on its own,
+     * so one bad expression shows ⚠ instead of blanking the rest. Errors that affect every query
+     * (auth, throttling, outages) are rethrown, never turned into ⚠.
+     */
+    private suspend fun fetchKpis(token: String, config: AppConfig, modelId: String): KpiFetch {
         val table = try {
             powerBi.executeQuery(token, config.workspaceId, modelId, Dax.kpiQuery(config.kpis))
         } catch (e: PowerBiQueryException) {
-            if (e.httpCode != null && e.httpCode != 400) throw e
-            if (config.kpis.size == 1) throw e
-            return config.kpis.map { kpi ->
-                val single = runCatching {
-                    powerBi.executeQuery(token, config.workspaceId, modelId, Dax.singleKpiQuery(kpi))
+            if (!e.isQueryError || config.kpis.size == 1) throw e
+            val errors = mutableListOf<String>()
+            val values = config.kpis.map { kpi ->
+                try {
+                    val t = powerBi.executeQuery(token, config.workspaceId, modelId, Dax.singleKpiQuery(kpi))
+                    KpiValue(kpi.label, valueAt(t, 0))
+                } catch (single: PowerBiQueryException) {
+                    if (!single.isQueryError) throw single
+                    errors += "${kpi.label}: ${single.message?.lineSequence()?.firstOrNull()}"
+                    KpiValue(kpi.label, "⚠")
                 }
-                single.exceptionOrNull()?.let { if (it is IOException) throw it }
-                KpiValue(kpi.label, single.getOrNull()?.let { valueAt(it, 0) } ?: "⚠")
             }
+            return KpiFetch(values, errors.joinToString("\n").ifEmpty { null })
         }
-        return config.kpis.mapIndexed { i, kpi -> KpiValue(kpi.label, valueAt(table, i)) }
+        return KpiFetch(config.kpis.mapIndexed { i, kpi -> KpiValue(kpi.label, valueAt(table, i)) }, null)
     }
 
     private fun valueAt(table: QueryTable, index: Int): String =
@@ -136,3 +208,9 @@ class Refresher(
 
     private fun friendly(t: Throwable): String = t.message ?: t.javaClass.simpleName
 }
+
+/** Throttling or a server-side problem: worth retrying later. */
+val PowerBiQueryException.isTransient: Boolean get() = httpCode == 429 || (httpCode ?: 0) >= 500
+
+/** A problem with the DAX itself (HTTP 400, or an error reported inside a 200 response), not with access or the service. */
+val PowerBiQueryException.isQueryError: Boolean get() = httpCode == null || httpCode == 400

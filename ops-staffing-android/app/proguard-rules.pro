@@ -16,3 +16,10 @@
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Glance creates ActionCallback classes by reflection from a class name in the click intent.
+# Its own consumer rule keeps the class but not the no-arg constructor that R8 full mode would remove.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
+
+# WorkManager creates workers by reflection with (Context, WorkerParameters).
+-keep class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }

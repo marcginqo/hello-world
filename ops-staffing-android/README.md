@@ -44,46 +44,48 @@ In the Azure portal, go to **Microsoft Entra ID → App registrations → New re
 
 ### 2. Check Fabric / Power BI settings
 * **Tenant setting** (Fabric admin portal → Tenant settings → Integration settings): turn on **Semantic Model Execute Queries REST API** (older tenants may still call it *Dataset Execute Queries REST API*).
-* **Permissions:** each user needs **Build** permission on *OPS Staffing Model*, or the Contributor role or higher on the workspace.
+* **Permissions:** each user needs **Build** permission on *OPS Staffing Model*. To look the model up by name (or with *Browse models*), they also need a role in the workspace (Viewer or higher). With only a direct Build share, enter the model's ID in the app instead. It's the GUID after `/datasets/` or `/semanticmodels/` in the model's URL.
 * **Workspace ID:** the GUID after `/groups/` in the workspace URL, `https://app.fabric.microsoft.com/groups/<workspace-id>/...`.
 
-### 3. Configure the build
-```bash
-cp local.properties.example local.properties
-```
-Then fill in `entra.clientId`, `entra.tenant` and `fabric.workspaceId`. `local.properties` is git-ignored, so your IDs stay out of the repository.
+### 3. Install the app
+**Option A: a ready-made APK.** Download `app-debug.apk` to your phone and open it. Android asks you to allow installs from that source the first time.
+You enter the client ID, tenant and workspace in the app, so the same APK works for anyone.
 
-### 4. Build and run
-Open this folder in Android Studio and run the `app` configuration. You can also build from the command line:
+**Option B: build it yourself.** Optionally copy `local.properties.example` to `local.properties` and fill in your IDs, so they're pre-filled in the app (`local.properties` is git-ignored, so your IDs stay out of the repository). Open this folder in Android Studio and run the `app` configuration, or use the command line:
 ```bash
 ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 Needs JDK 17 or newer and Android SDK platform 37.2. Android Studio installs the SDK platform for you.
 
+> Each APK is signed with a key, and Entra ID knows the app by that key's signature hash. If you install a build signed with a different key (for example after building it yourself), register that build's signature hash as well. The app shows the hash on its first screen.
+
 ## Using the app
-1. **Sign in with Microsoft.** Use the account that can open the workspace in Fabric.
-2. **Save & connect.** The app looks up *OPS Staffing Model* by name. *Browse models* lists every model in the workspace.
-3. **Load measures from model**, then tap the measures you want as KPIs. You can also type an expression, for example
+1. **Account:** enter the **Application (client) ID** and **tenant** from step 1, then tap *Save app registration*.
+2. **Sign in with Microsoft.** Use the account that can open the workspace in Fabric.
+3. **Semantic model:** enter the workspace ID, then tap **Save & connect**. The app looks up *OPS Staffing Model* by name. *Browse models* lists every model in the workspace, or you can paste the model ID.
+4. **Load measures from model**, then tap the measures you want as KPIs. A measure's format string from the model (such as `0.0%`) is applied automatically. You can also type an expression, for example
    `FORMAT([Utilisation], "0.0%")` or `CALCULATE([Headcount], 'Employee'[Status] = "Bench")`.
-4. **Table widget:** enter a DAX query, tap *Test query*, then *Save*. Example:
+5. **Table widget:** enter a DAX query, tap *Test query*, then *Save*. Example:
    ```dax
    EVALUATE
    TOPN(8,
        SUMMARIZECOLUMNS('Client'[Client Name], "Open roles", [Open Roles]),
        [Open roles], DESC)
+   ORDER BY [Open roles] DESC
    ```
-   Keep the query small: the widget shows the first *Max rows* rows.
-5. Long-press the home screen, choose **Widgets → OPS Staffing**, and place either widget.
-6. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app.
+   Keep the query small: the widget shows the first *Max rows* rows and up to 6 columns.
+6. Long-press the home screen, choose **Widgets → OPS Staffing**, and place either widget.
+7. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app. The time in the corner is when that widget's data was last fetched.
 
 ## Troubleshooting
 | Message | Fix |
 |---|---|
-| *No Entra app registration is configured* | Set `entra.clientId` in `local.properties` and rebuild |
+| *Sign in* button is greyed out | Enter and save the client ID and tenant first |
+| *Your session expired* | Tap *Sign in again* |
 | Sign-in fails with *redirect URI mismatch* | Register the exact redirect URI the app shows (package name + signature hash) |
 | `AADSTS65001` / consent required | Grant admin consent for `Dataset.Read.All` |
-| HTTP 401 | Sign out and back in. Check the API permission |
+| HTTP 401 | Sign out and back in. Check the API permission. When looking the model up by name, check you have a workspace role, or paste the model ID |
 | HTTP 403 | Turn on the *Execute Queries REST API* tenant setting. Make sure you have Build permission on the model |
 | *No semantic model named …* | Check the workspace ID, or pick the model with *Browse models* |
 | *Couldn't list measures* | Type measure names by hand, e.g. `[Open Roles]` |
@@ -92,7 +94,8 @@ Needs JDK 17 or newer and Android SDK platform 37.2. Android Studio installs the
 ## Limits
 * Android runs periodic background work **at most every 15 minutes**.
 * Power BI allows about **120 queries per minute per user**, and 100k rows or 1M values per query.
-* Signing out deletes the cached widget data from the device.
+* Signing out, or a session that can no longer be renewed, deletes the cached widget data from the device. The data is also excluded from backups and device transfers.
+* Background refreshes run only while at least one of the widgets is on your home screen.
 
 ## Project layout
 ```

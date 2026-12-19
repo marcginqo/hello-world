@@ -68,6 +68,11 @@ class KpiWidgetReceiver : GlanceAppWidgetReceiver() {
         super.onEnabled(context)
         onWidgetEnabled(context, goAsync())
     }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        onWidgetDisabled(context)
+    }
 }
 
 /** Placing the first widget starts the periodic refresh and fetches data straight away. */
@@ -95,7 +100,7 @@ private fun KpiContent(title: String, snapshot: WidgetSnapshot) {
             .padding(12.dp)
             .clickable(actionStartActivity<MainActivity>()),
     ) {
-        WidgetHeader(title, snapshot)
+        WidgetHeader(title, snapshot.kpisUpdatedAt)
         Spacer(GlanceModifier.height(6.dp))
         val kpis = snapshot.kpis
         if (kpis.isEmpty()) {
@@ -112,7 +117,7 @@ private fun KpiContent(title: String, snapshot: WidgetSnapshot) {
                 repeat(perRow - rowItems.size) { Spacer(GlanceModifier.defaultWeight()) }
             }
         }
-        statusLine(snapshot)?.let {
+        (statusLine(snapshot) ?: snapshot.kpiError?.lineSequence()?.firstOrNull())?.let {
             Text(text = it, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.error, fontSize = 10.sp))
         }
     }

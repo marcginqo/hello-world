@@ -1,5 +1,7 @@
 package com.ginqo.opsstaffing.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
@@ -10,6 +12,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.ActionCallback
@@ -35,6 +38,19 @@ suspend fun updateAllWidgets(context: Context) {
     TableWidget().updateAll(context)
 }
 
+/** True while at least one of the app's widgets is on a home screen. */
+fun hasAnyWidget(context: Context): Boolean {
+    val manager = AppWidgetManager.getInstance(context) ?: return false
+    return listOf(KpiWidgetReceiver::class.java, TableWidgetReceiver::class.java).any {
+        manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty()
+    }
+}
+
+/** Called when the last instance of one widget type is removed. Stops background refreshes once no widget is left. */
+internal fun onWidgetDisabled(context: Context) {
+    if (!hasAnyWidget(context)) RefreshWorker.cancelAll(context)
+}
+
 /** The widget's refresh button. It queues a one-off refresh, and the widget redraws when that finishes. */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
@@ -42,9 +58,9 @@ class RefreshAction : ActionCallback {
     }
 }
 
-/** The title row: title on the left, "updated 5 min ago" and a refresh button on the right. */
+/** The title row: title on the left, "updated 09:41" and a refresh button on the right. */
 @Composable
-internal fun WidgetHeader(title: String, snapshot: WidgetSnapshot) {
+internal fun WidgetHeader(title: String, updatedAt: Long) {
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
@@ -53,7 +69,7 @@ internal fun WidgetHeader(title: String, snapshot: WidgetSnapshot) {
             modifier = GlanceModifier.defaultWeight(),
         )
         Text(
-            text = updatedLabel(snapshot),
+            text = updatedLabel(LocalContext.current, updatedAt),
             maxLines = 1,
             style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
         )
@@ -67,17 +83,21 @@ internal fun WidgetHeader(title: String, snapshot: WidgetSnapshot) {
     }
 }
 
-internal fun updatedLabel(s: WidgetSnapshot): String = when {
-    s.updatedAt <= 0L -> ""
-    else -> DateUtils.getRelativeTimeSpanString(
-        s.updatedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE
-    ).toString()
+/**
+ * An absolute time such as "09:41", or "Dec 18, 09:41" when it isn't today. Widgets are redrawn only on
+ * refresh, so a relative label like "5 min ago" would freeze and become wrong.
+ */
+internal fun updatedLabel(context: Context, updatedAt: Long): String {
+    if (updatedAt <= 0L) return ""
+    var flags = DateUtils.FORMAT_SHOW_TIME
+    if (!DateUtils.isToday(updatedAt)) flags = flags or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+    return DateUtils.formatDateTime(context, updatedAt, flags)
 }
 
 /** A one-line status for the bottom of the widget, or null when everything is fine. */
 internal fun statusLine(s: WidgetSnapshot): String? = when (s.status) {
     WidgetSnapshot.Status.OK -> null
     WidgetSnapshot.Status.NOT_CONFIGURED -> s.statusMessage ?: "Open the app to set up"
-    WidgetSnapshot.Status.SIGN_IN_REQUIRED -> "Signed out. Tap to open the app"
+    WidgetSnapshot.Status.SIGN_IN_REQUIRED -> "Sign in needed. Tap to open the app"
     WidgetSnapshot.Status.ERROR -> s.statusMessage?.lineSequence()?.firstOrNull() ?: "Refresh failed"
 }
