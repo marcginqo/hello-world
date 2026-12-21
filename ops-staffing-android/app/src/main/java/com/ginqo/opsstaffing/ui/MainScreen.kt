@@ -6,14 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -21,7 +18,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -78,21 +74,20 @@ fun MainScreen(viewModel: MainViewModel, onSignIn: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val cfg = config ?: return@Scaffold
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (session.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            item { AccountCard(viewModel, cfg, session, onSignIn) }
-            item { ModelCard(viewModel, cfg, session) }
-            item { ScopeCard(viewModel, cfg, session) }
-            item { AsOfCard(viewModel, cfg, session) }
-            item { PeriodsCard(viewModel, cfg, session) }
-            item { KpiCard(viewModel, cfg, session) }
-            item { TableCard(viewModel, cfg, session) }
-            item { RefreshCard(viewModel, cfg, snapshot, session) }
-        }
+        SettingsList(
+            busy = session.busy,
+            modifier = Modifier.padding(padding),
+            sections = listOf(
+                SettingsSection("account") { AccountCard(viewModel, cfg, session, onSignIn) },
+                SettingsSection("model") { ModelCard(viewModel, cfg, session) },
+                SettingsSection("scope") { ScopeCard(viewModel, cfg, session) },
+                SettingsSection("asOf") { AsOfCard(viewModel, cfg, session) },
+                SettingsSection("periods") { PeriodsCard(viewModel, cfg, session) },
+                SettingsSection("kpis") { KpiCard(viewModel, cfg, session) },
+                SettingsSection("table") { TableCard(viewModel, cfg, session) },
+                SettingsSection("refresh") { RefreshCard(viewModel, cfg, snapshot, session) },
+            ),
+        )
     }
 }
 
@@ -163,7 +158,9 @@ private fun AccountCard(viewModel: MainViewModel, cfg: AppConfig, session: Sessi
 private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("2. Semantic model") {
     var workspace by rememberSaveable(cfg.workspaceId) { mutableStateOf(cfg.workspaceId) }
     var name by rememberSaveable(cfg.modelName) { mutableStateOf(cfg.modelName) }
-    var modelId by rememberSaveable(cfg.semanticModelId) { mutableStateOf(cfg.semanticModelId) }
+    // Keyed on workspace + name only: refreshes store the looked-up ID in the config, and that must not
+    // overwrite an ID the user is still typing.
+    var modelId by rememberSaveable(cfg.workspaceId, cfg.modelName) { mutableStateOf(cfg.semanticModelId) }
     OutlinedTextField(
         value = workspace, onValueChange = { workspace = it },
         label = { Text("Workspace ID (the GUID after /groups/ in the Fabric URL)") },
@@ -219,7 +216,6 @@ private fun ScopeCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
             Text("Load values")
         }
     }
-    session.scopeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     if (session.scopeColumns.isNotEmpty()) {
         OutlinedTextField(
             search, { search = it }, label = { Text("Search columns, e.g. scope") }, singleLine = true,
@@ -268,6 +264,33 @@ private fun ScopeCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+    } else if (session.busy && column.isNotBlank() && Dax.sameColumn(column, session.scopeValuesFor)) {
+        Text("Loading the values of $column…", style = MaterialTheme.typography.bodySmall)
+    }
+    session.scopeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    // Fallback when the values can't be loaded: type the value exactly as the web app shows it.
+    var typed by rememberSaveable { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            typed, { typed = it },
+            label = { Text("Or type a text value, e.g. EMS Operations") }, singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = {
+                val literal = Dax.stringLiteral(typed.trim())
+                if (literal !in values) values = values + literal
+                typed = ""
+            },
+            // The column first: changing the column clears the picked values.
+            enabled = typed.isNotBlank() && column.isNotBlank(),
+        ) { Text("Add") }
+    }
+    if (!session.busy && (column.isBlank() || values.isEmpty())) {
+        Text(
+            if (column.isBlank()) "To save, first pick or type the scope column." else "To save, tick or type at least one value.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { viewModel.saveScope(column, values) }, enabled = !session.busy && column.isNotBlank() && values.isNotEmpty()) {

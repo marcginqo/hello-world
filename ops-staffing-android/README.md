@@ -76,6 +76,7 @@ Needs JDK 17 or newer and Android SDK platform 37.2. Android Studio installs the
    ```
    Keep the query small: the widget shows the first *Max rows* rows and up to 6 columns.
 6. **Scope** (optional): like the web app's scope (e.g. *EMS Operations*). Tap *Find columns*, pick the scope column, tick the values to keep, then tap *Save scope*.
+   If the values don't load, type the value exactly as the web app shows it (e.g. `EMS Operations`) and tap *Add*.
    Every KPI is then calculated as `CALCULATE(<KPI>, TREATAS({"EMS Operations"}, 'Scope'[Name]))`, and the KPI widget's title shows the scope.
    The table query isn't filtered automatically: add the same `TREATAS(...)` to it if needed.
    To compare with the web app, *Show DAX sent to the model* (under the KPI list) shows the exact query.
