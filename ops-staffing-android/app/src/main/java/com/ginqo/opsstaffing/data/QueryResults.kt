@@ -155,6 +155,30 @@ object QueryResults {
         else DateColumn(t, c)
     }.distinct().sortedWith(compareBy({ it.table.lowercase() }, { it.column.lowercase() }))
 
+    /** Text columns from INFO.VIEW.COLUMNS() output, for the scope picker. */
+    fun textColumns(table: QueryTable): List<DateColumn> = table.rows.mapNotNull { r ->
+        fun col(name: String) = r.entries.firstOrNull { QueryTable.shortName(it.key).equals(name, ignoreCase = true) }
+            ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }
+        val type = col("DataType") ?: return@mapNotNull null
+        if (!type.equals("String", true) && !type.equals("Text", true)) return@mapNotNull null
+        val name = col("Name") ?: col("ExplicitName") ?: return@mapNotNull null
+        DateColumn(table = col("Table") ?: return@mapNotNull null, column = name)
+    }.distinct().sortedWith(compareBy({ it.table.lowercase() }, { it.column.lowercase() }))
+
+    /** Every column from COLUMNSTATISTICS() output, the fallback when INFO functions aren't allowed. */
+    fun allColumns(table: QueryTable): List<DateColumn> = table.rows.mapNotNull { r ->
+        fun col(name: String) = r.entries.firstOrNull { QueryTable.shortName(it.key).equals(name, ignoreCase = true) }
+            ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }
+        val t = col("Table Name") ?: return@mapNotNull null
+        val c = col("Column Name") ?: return@mapNotNull null
+        if (c.startsWith("RowNumber")) null else DateColumn(t, c)
+    }.distinct().sortedWith(compareBy({ it.table.lowercase() }, { it.column.lowercase() }))
+
+    /** The values of a one-column query (e.g. DISTINCT), as DAX literals, sorted for display. Blanks are left out. */
+    fun distinctLiterals(table: QueryTable): List<String> = table.rows.mapNotNull { r ->
+        (r.values.firstOrNull() as? JsonPrimitive)?.let { Dax.literalFor(it) }
+    }.distinct().sortedBy { Dax.literalDisplay(it).lowercase() }
+
     /** Reads the `value` array of a GET datasets response. */
     fun semanticModels(body: String): List<SemanticModel> {
         val root = runCatching { json.parseToJsonElement(body).jsonObject }

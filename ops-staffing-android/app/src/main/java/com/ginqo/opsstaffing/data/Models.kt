@@ -50,7 +50,16 @@ data class AppConfig(
     val weekStart: String = "MONDAY",
     /** The period a newly placed KPI widget shows. */
     val defaultPeriod: Period = Period.YTD,
+    /** Optional scope filter for every KPI, like the web app's scope: a column, e.g. 'Scope'[Name] ... */
+    val scopeColumn: String = "",
+    /** ... and the values to keep, as DAX literals, e.g. "EMS Operations" (with quotes) or 42. */
+    val scopeValues: List<String> = emptyList(),
 ) {
+    val scopeEnabled: Boolean get() = scopeColumn.isNotBlank() && scopeValues.isNotEmpty()
+
+    /** "EMS Operations" (or "A, B") for display, or null when no scope is set. */
+    val scopeLabel: String? get() = if (scopeEnabled) scopeValues.joinToString(", ") { Dax.literalDisplay(it) } else null
+
     val periodsEnabled: Boolean get() = periodColumn.isNotBlank()
 
     val hasWidgetContent: Boolean get() = kpis.isNotEmpty() || tableQuery.isNotBlank()
@@ -58,6 +67,7 @@ data class AppConfig(
     /** The settings that change query results without changing the KPI list or the table query. */
     val asOfSettings: List<Any> get() = listOf(
         asOfMode, asOfMonthsBack, asOfFixedDate.trim(), asOfColumn.trim(), periodColumn.trim(), weekStart,
+        scopeColumn.trim(), scopeValues,
     )
 
     companion object {
@@ -130,7 +140,7 @@ data class MeasureInfo(
     val formatString: String = "",
 )
 
-/** A date column in the model, as a DAX reference such as 'Reference Date'[Date]. */
+/** A column in the model, as a DAX reference such as 'Reference Date'[Date]. */
 data class DateColumn(val table: String, val column: String) {
     val reference: String get() = Dax.columnRef(table, column)
 }

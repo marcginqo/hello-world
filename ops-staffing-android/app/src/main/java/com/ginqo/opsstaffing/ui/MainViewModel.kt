@@ -23,6 +23,7 @@ import com.ginqo.opsstaffing.work.Refresher
 import com.ginqo.opsstaffing.work.RefreshWorker
 import com.microsoft.identity.client.IAccount
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,13 @@ data class SessionState(
     val dateColumnsError: String? = null,
     /** Which settings card asked for the date columns, so only that card shows them. */
     val dateColumnsFor: DateColumnTarget? = null,
+    val scopeColumns: List<DateColumn> = emptyList(),
+    val scopeValueChoices: List<String> = emptyList(),
+    /** The column [scopeValueChoices] belong to, so values of one column are never saved with another. */
+    val scopeValuesFor: String = "",
+    /** True when the column has more values than the list holds (see [Dax.SCOPE_VALUE_LIMIT]). */
+    val scopeValuesTruncated: Boolean = false,
+    val scopeError: String? = null,
 )
 
 enum class DateColumnTarget { AS_OF, PERIODS }
@@ -247,6 +255,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _session.update {
             it.copy(message = if (after.periodsEnabled) "Periods saved" else "Periods turned off")
         }
+    }
+
+    /** Lists the model's text columns, to pick the scope column (e.g. the one holding "EMS Operations"). */
+    fun loadScopeColumns() = launchBusy {
+        _session.update { it.copy(scopeColumns = emptyList(), scopeError = null) }
+        val token = tokenOrMessage() ?: return@launchBusy
+        val cfg = repo.currentConfig()
+        val modelId = graph.refresher.resolveModelId(token, cfg)
+        val columns = try {
+            QueryResults.textColumns(graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, Dax.LIST_COLUMNS_INFO))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runCatching {
+                QueryResults.allColumns(graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, Dax.LIST_COLUMNS))
+            }.getOrElse { e2 ->
+                if (e2 is CancellationException) throw e2
+                _session.update { it.copy(scopeError = "Couldn't list columns: ${e2.message}") }
+                return@launchBusy
+            }
+        }
+        _session.update { it.copy(scopeColumns = columns, scopeError = if (columns.isEmpty()) "No text columns found." else null) }
+    }
+
+    /** Loads the distinct values of the chosen scope column, to tick the ones to keep. */
+    fun loadScopeValues(column: String) {
+        // Only the latest request counts: a slower answer for an earlier column must not replace it.
+        scopeValuesJob?.cancel()
+        _session.update { it.copy(scopeValueChoices = emptyList(), scopeValuesFor = column, scopeValuesTruncated = false, scopeError = null) }
+        if (column.isBlank()) return
+        scopeValuesJob = viewModelScope.launch { busy { fetchScopeValues(column) } }
+    }
+
+    private var scopeValuesJob: Job? = null
+
+    private suspend fun fetchScopeValues(column: String) {
+        val token = tokenOrMessage() ?: return
+        val cfg = repo.currentConfig()
+        val modelId = graph.refresher.resolveModelId(token, cfg)
+        runCatching { graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, Dax.distinctValuesQuery(column)) }
+            .onSuccess { t ->
+                val values = QueryResults.distinctLiterals(t)
+                _session.update {
+                    if (it.scopeValuesFor != column) it
+                    else it.copy(
+                        scopeValueChoices = values,
+                        scopeValuesTruncated = t.rows.size >= Dax.SCOPE_VALUE_LIMIT,
+                        scopeError = if (values.isEmpty()) "That column has no values." else null,
+                    )
+                }
+            }
+            .onFailure { e ->
+                if (e is CancellationException) throw e
+                _session.update { if (it.scopeValuesFor != column) it else it.copy(scopeError = "Couldn't load values: ${e.message}") }
+            }
+    }
+
+    /** Saves the scope filter. Empty values turn it off. Cached numbers for the old scope are cleared. */
+    fun saveScope(column: String, values: List<String>) = launchBusy {
+        val before = repo.currentConfig()
+        val after = repo.updateConfig { it.copy(scopeColumn = column.trim(), scopeValues = values) }
+        if (before.asOfSettings != after.asOfSettings) {
+            clearCachedData()
+            RefreshWorker.refreshNow(getApplication())
+        }
+        _session.update { it.copy(message = after.scopeLabel?.let { l -> "Scope: $l" } ?: "Scope filter turned off") }
     }
 
     /** Turns the period switch on or off for one KPI, e.g. off for a point-in-time headcount. */

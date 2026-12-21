@@ -86,6 +86,7 @@ fun MainScreen(viewModel: MainViewModel, onSignIn: () -> Unit) {
             if (session.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             item { AccountCard(viewModel, cfg, session, onSignIn) }
             item { ModelCard(viewModel, cfg, session) }
+            item { ScopeCard(viewModel, cfg, session) }
             item { AsOfCard(viewModel, cfg, session) }
             item { PeriodsCard(viewModel, cfg, session) }
             item { KpiCard(viewModel, cfg, session) }
@@ -192,9 +193,95 @@ private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ScopeCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("3. Scope") {
+    var column by rememberSaveable(cfg.scopeColumn) { mutableStateOf(cfg.scopeColumn) }
+    var values by rememberSaveable(cfg.scopeValues) { mutableStateOf(cfg.scopeValues) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var valueSearch by rememberSaveable { mutableStateOf("") }
+
+    Text(
+        "Like the web app's scope (e.g. EMS Operations): every KPI is calculated for the chosen values only. " +
+            "Current scope: " + (cfg.scopeLabel ?: "none (all data)"),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedTextField(
+        column, { column = it; values = emptyList(); valueSearch = "" },
+        label = { Text("Scope column, e.g. 'Scope'[Name]") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = viewModel::loadScopeColumns, enabled = !session.busy && cfg.workspaceId.isNotBlank()) {
+            Text("Find columns")
+        }
+        OutlinedButton(onClick = { viewModel.loadScopeValues(column) }, enabled = !session.busy && column.isNotBlank()) {
+            Text("Load values")
+        }
+    }
+    session.scopeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    if (session.scopeColumns.isNotEmpty()) {
+        OutlinedTextField(
+            search, { search = it }, label = { Text("Search columns, e.g. scope") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val shown = session.scopeColumns.filter { search.isBlank() || it.reference.contains(search.trim(), ignoreCase = true) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            shown.take(40).forEach { c ->
+                FilterChip(
+                    selected = Dax.sameColumn(column, c.reference),
+                    onClick = { column = c.reference; values = emptyList(); valueSearch = ""; viewModel.loadScopeValues(c.reference) },
+                    label = { Text(c.reference) },
+                    enabled = !session.busy,
+                )
+            }
+        }
+        if (shown.size > 40) Text("${shown.size - 40} more. Type to narrow the list.", style = MaterialTheme.typography.bodySmall)
+    }
+    // Value chips belong to the column they were loaded for; once the column text changes they are hidden.
+    val choices = if (column.isNotBlank() && Dax.sameColumn(column, session.scopeValuesFor)) session.scopeValueChoices else emptyList()
+    if (values.isNotEmpty()) {
+        Text("Selected: " + values.joinToString(", ") { Dax.literalDisplay(it) }, style = MaterialTheme.typography.bodySmall)
+    }
+    if (choices.isNotEmpty()) {
+        Text("Tick the values to keep:", style = MaterialTheme.typography.labelMedium)
+        if (choices.size > 20) {
+            OutlinedTextField(
+                valueSearch, { valueSearch = it }, label = { Text("Search values, e.g. EMS") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        val shownValues = choices.filter { valueSearch.isBlank() || Dax.literalDisplay(it).contains(valueSearch.trim(), ignoreCase = true) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            shownValues.take(100).forEach { v ->
+                FilterChip(
+                    selected = v in values,
+                    onClick = { values = if (v in values) values - v else values + v },
+                    label = { Text(Dax.literalDisplay(v)) },
+                )
+            }
+        }
+        if (shownValues.size > 100) Text("${shownValues.size - 100} more. Type to narrow the list.", style = MaterialTheme.typography.bodySmall)
+        if (session.scopeValuesTruncated) {
+            Text(
+                "Only the first ${Dax.SCOPE_VALUE_LIMIT} values were loaded. This is probably not the scope column.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { viewModel.saveScope(column, values) }, enabled = !session.busy && column.isNotBlank() && values.isNotEmpty()) {
+            Text("Save scope")
+        }
+        if (cfg.scopeEnabled) {
+            OutlinedButton(onClick = { viewModel.saveScope("", emptyList()) }, enabled = !session.busy) { Text("Clear") }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("3. As-of date") {
+private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("4. As-of date") {
     var mode by rememberSaveable(cfg.asOfMode) { mutableStateOf(cfg.asOfMode) }
     var months by rememberSaveable(cfg.asOfMonthsBack) { mutableStateOf(cfg.asOfMonthsBack.toString()) }
     var fixed by rememberSaveable(cfg.asOfFixedDate) { mutableStateOf(cfg.asOfFixedDate) }
@@ -308,7 +395,7 @@ private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionS
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("4. Periods (WTD · MTD · QTD · YTD)") {
+private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("5. Periods (WTD · MTD · QTD · YTD)") {
     var column by rememberSaveable(cfg.periodColumn) { mutableStateOf(cfg.periodColumn) }
     var weekStart by rememberSaveable(cfg.weekStart) { mutableStateOf(cfg.weekStart) }
     var defaultPeriod by rememberSaveable(cfg.defaultPeriod) { mutableStateOf(cfg.defaultPeriod) }
@@ -376,7 +463,7 @@ private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: Sessi
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) =
-    Section("5. KPI widget (up to ${AppConfig.MAX_KPIS})") {
+    Section("6. KPI widget (up to ${AppConfig.MAX_KPIS})") {
         if (cfg.kpis.isEmpty()) Text("No KPIs yet. Pick measures below, or type a DAX expression.")
         cfg.kpis.forEach { k ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -432,10 +519,25 @@ private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionSt
         Button(onClick = { viewModel.addKpi(label, expr); label = ""; expr = "" }, enabled = expr.isNotBlank() && !full && !session.busy) {
             Text("Add KPI")
         }
+        if (cfg.kpis.isNotEmpty()) {
+            var showDax by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { showDax = !showDax }) { Text(if (showDax) "Hide DAX" else "Show DAX sent to the model") }
+            if (showDax) {
+                val dax = com.ginqo.opsstaffing.data.Dax.kpiQuery(cfg.kpis, DaxContext.from(cfg))
+                val clipboard = LocalClipboardManager.current
+                Text(
+                    dax,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickable { clipboard.setText(AnnotatedString(dax)) },
+                )
+                Text("Tap the query to copy it. Columns k0_YTD etc. are KPI 1 for YTD, and so on.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 
 @Composable
-private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("6. Table widget") {
+private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("7. Table widget") {
     var title by rememberSaveable(cfg.tableTitle) { mutableStateOf(cfg.tableTitle) }
     var query by rememberSaveable(cfg.tableQuery) { mutableStateOf(cfg.tableQuery) }
     var rows by rememberSaveable(cfg.tableMaxRows) { mutableStateOf(cfg.tableMaxRows.toString()) }
@@ -491,7 +593,7 @@ private fun PreviewTable(t: TableData) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("7. Refresh") {
+private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("8. Refresh") {
     Text("Background refresh every:", style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AppConfig.REFRESH_CHOICES.forEach { m ->

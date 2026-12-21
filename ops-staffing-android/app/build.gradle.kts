@@ -27,8 +27,8 @@ android {
         applicationId = "com.ginqo.opsstaffing"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
 
         buildConfigField("String", "ENTRA_CLIENT_ID", setting("entra.clientId", "").asBuildConfigString())
         buildConfigField("String", "ENTRA_TENANT", setting("entra.tenant", "organizations").asBuildConfigString())

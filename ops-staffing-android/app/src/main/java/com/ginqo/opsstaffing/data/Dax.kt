@@ -13,6 +13,8 @@ data class DaxContext(
     val periodColumn: String = "",
     val weekStart: DayOfWeek = DayOfWeek.MONDAY,
     val today: LocalDate = LocalDate.now(),
+    val scopeColumn: String = "",
+    val scopeValues: List<String> = emptyList(),
 ) {
     /** Periods end on the as-of date, or today when there is none. */
     val periodEnd: LocalDate get() = asOf ?: today
@@ -25,6 +27,8 @@ data class DaxContext(
             periodColumn = config.periodColumn.trim(),
             weekStart = Periods.parseWeekStart(config.weekStart),
             today = today,
+            scopeColumn = if (config.scopeEnabled) config.scopeColumn.trim() else "",
+            scopeValues = if (config.scopeEnabled) config.scopeValues else emptyList(),
         )
     }
 }
@@ -66,7 +70,8 @@ object Dax {
      * One KPI expression with everything applied, from the inside out:
      *  1. @AsOfDate placeholders replaced,
      *  2. the period range on the period column (inner CALCULATE, so it overrides the as-of filter when both use the same column),
-     *  3. the as-of date on the as-of column.
+     *  3. the as-of date on the as-of column,
+     *  4. the scope filter (e.g. 'Scope'[Name] = "EMS Operations").
      */
     fun kpiExpression(expression: String, ctx: DaxContext, period: Period?): String {
         var expr = substituteAsOf(expression.trim(), ctx.asOf)
@@ -79,8 +84,58 @@ object Dax {
         if (ctx.asOf != null && ctx.asOfColumn.isNotBlank()) {
             expr = "CALCULATE(\n$expr\n, TREATAS({${dateLiteral(ctx.asOf)}}, ${ctx.asOfColumn.trim()}))"
         }
+        if (ctx.scopeColumn.isNotBlank() && ctx.scopeValues.isNotEmpty()) {
+            expr = "CALCULATE(\n$expr\n, TREATAS({${ctx.scopeValues.joinToString(", ")}}, ${ctx.scopeColumn.trim()}))"
+        }
         return expr
     }
+
+    /** A DAX literal for a value returned by a query: a quoted string, a number, or TRUE()/FALSE(). */
+    fun literalFor(value: kotlinx.serialization.json.JsonPrimitive): String? = when {
+        value is kotlinx.serialization.json.JsonNull -> null
+        value.isString -> isoDateTimeLiteral(value.content) ?: stringLiteral(value.content)
+        value.content == "true" -> "TRUE()"
+        value.content == "false" -> "FALSE()"
+        else -> value.content
+    }
+
+    private val ISO_DATE_TIME = Regex("""^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?$""")
+    private val DATE_LITERAL = Regex("""^DATE\((\d+), (\d+), (\d+)\)( \+ TIME\((\d+), (\d+), (\d+)\))?$""")
+
+    /**
+     * executeQueries returns date/time cells as ISO strings ("2026-05-18T00:00:00"). Comparing those as
+     * text against a date column fails, so they become DATE(...) (+ TIME(...)) literals.
+     */
+    private fun isoDateTimeLiteral(s: String): String? {
+        val m = ISO_DATE_TIME.matchEntire(s) ?: return null
+        val (y, mo, d, h, mi, se) = m.destructured
+        val date = "DATE(${y.toInt()}, ${mo.toInt()}, ${d.toInt()})"
+        return if (h.toInt() == 0 && mi.toInt() == 0 && se.toInt() == 0) date
+        else "$date + TIME(${h.toInt()}, ${mi.toInt()}, ${se.toInt()})"
+    }
+
+    /** The readable form of a literal from [literalFor]: "EMS Operations" without quotes. */
+    fun literalDisplay(literal: String): String = when {
+        literal.length >= 2 && literal.startsWith("\"") && literal.endsWith("\"") ->
+            literal.substring(1, literal.length - 1).replace("\"\"", "\"")
+        literal == "TRUE()" -> "True"
+        literal == "FALSE()" -> "False"
+        DATE_LITERAL.matches(literal) -> DATE_LITERAL.matchEntire(literal)!!.destructured.let { (y, m, d) ->
+            val date = "%04d-%02d-%02d".format(y.toInt(), m.toInt(), d.toInt())
+            if (literal.contains("TIME(")) {
+                val g = DATE_LITERAL.matchEntire(literal)!!.groupValues
+                "$date %02d:%02d:%02d".format(g[5].toInt(), g[6].toInt(), g[7].toInt())
+            } else date
+        }
+        else -> literal
+    }
+
+    /** Up to 500 distinct values of a column, for the scope picker. */
+    fun distinctValuesQuery(column: String): String =
+        "EVALUATE TOPN($SCOPE_VALUE_LIMIT, DISTINCT(${column.trim()}), ${column.trim()}, ASC)"
+
+    /** Most values the scope picker loads for one column. */
+    const val SCOPE_VALUE_LIMIT = 500
 
     /** The KPI expression for a measure: wrapped in FORMAT when it has a static format string (raw query results ignore format strings). */
     fun measureKpiExpression(name: String, formatString: String): String =

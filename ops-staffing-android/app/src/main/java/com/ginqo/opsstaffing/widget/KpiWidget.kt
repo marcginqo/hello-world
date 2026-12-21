@@ -64,7 +64,9 @@ class KpiWidget : GlanceAppWidget() {
             val config by repo.config.collectAsState(initialConfig)
             // Each widget instance remembers its own period (Glance keeps per-widget preferences).
             val selected = Period.parse(currentState<Preferences>()[PERIOD_KEY]) ?: config.defaultPeriod
-            GlanceTheme { KpiContent(config.modelName.ifBlank { "Fabric KPIs" }, snapshot, selected) }
+            // With a scope set, the title says which scope the numbers are for (e.g. "EMS Operations").
+            val title = config.scopeLabel ?: config.modelName.ifBlank { "Fabric KPIs" }
+            GlanceTheme { KpiContent(title, snapshot, selected) }
         }
     }
 
