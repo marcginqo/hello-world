@@ -84,10 +84,11 @@ private fun TableContent(title: String, snapshot: WidgetSnapshot) {
                 modifier = GlanceModifier.defaultWeight().fillMaxWidth().clickable(actionStartActivity<MainActivity>()),
             )
         } else {
-            TableRow(table.columns, header = true)
+            val numeric = numericColumns(table.columns.size, table.rows)
+            TableRow(table.columns, header = true, numeric)
             HorizontalLine()
             LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
-                itemsIndexed(table.rows) { _, row -> TableRow(row, header = false) }
+                itemsIndexed(table.rows) { _, row -> TableRow(row, header = false, numeric) }
             }
             (snapshot.tableError ?: statusLine(snapshot))?.let {
                 Text(text = it.lineSequence().first(), maxLines = 1, style = TextStyle(color = WidgetStyle.error, fontSize = 11.sp))
@@ -97,8 +98,17 @@ private fun TableContent(title: String, snapshot: WidgetSnapshot) {
     }
 }
 
+private val NUMBER_LIKE = Regex("""^[\s(+\-−]*[$€£]?\s*[\d.,\s]*\d[\d.,]*\s*(%|[KMB]|[$€£])?\)?$""")
+
+/** Columns whose cells all look like numbers ("18.4%", "1,210", "$3K", "–" for blank) are right-aligned. */
+internal fun numericColumns(count: Int, rows: List<List<String>>): List<Boolean> = List(count) { c ->
+    val cells = rows.mapNotNull { it.getOrNull(c)?.trim() }.filter { it.isNotEmpty() && it != "–" }
+    // The first column is a row label (or a rank such as "#"), so it stays left-aligned.
+    c > 0 && cells.isNotEmpty() && cells.all { NUMBER_LIKE.matches(it) }
+}
+
 @Composable
-private fun TableRow(cells: List<String>, header: Boolean) {
+private fun TableRow(cells: List<String>, header: Boolean, numeric: List<Boolean>) {
     Row(
         modifier = GlanceModifier.fillMaxWidth().padding(vertical = if (header) 2.dp else 4.dp)
             .clickable(actionStartActivity<MainActivity>()),
@@ -111,8 +121,8 @@ private fun TableRow(cells: List<String>, header: Boolean) {
                     color = if (header) WidgetStyle.textSecondary else WidgetStyle.textPrimary,
                     fontSize = if (header) 11.sp else 13.sp,
                     fontWeight = if (header) FontWeight.Medium else FontWeight.Normal,
-                    // First column left-aligned (usually a label), the rest right-aligned (usually numbers).
-                    textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
+                    // Numbers right-aligned so their digits line up; text left-aligned.
+                    textAlign = if (numeric.getOrElse(i) { false }) TextAlign.End else TextAlign.Start,
                 ),
                 modifier = GlanceModifier.defaultWeight(),
             )

@@ -6,6 +6,7 @@ import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.glance.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
@@ -94,14 +95,14 @@ internal object WidgetStyle {
 
 /** The rounded navy card every widget sits on. Tapping an empty part opens the app. */
 @Composable
-internal fun WidgetCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun WidgetCard(verticalPadding: Dp = 10.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
             .cornerRadius(24.dp)
             .background(ImageProvider(R.drawable.widget_background), contentScale = ContentScale.FillBounds)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = verticalPadding)
             .clickable(actionStartActivity<MainActivity>()),
         content = content,
     )
@@ -163,7 +164,7 @@ internal fun UpdatedAndRefresh(updatedAt: Long, showTime: Boolean = true) {
             provider = ImageProvider(R.drawable.ic_refresh),
             contentDescription = "Refresh",
             colorFilter = ColorFilter.tint(WidgetStyle.textSecondary),
-            modifier = GlanceModifier.size(20.dp).clickable(actionRunCallback<RefreshAction>()),
+            modifier = GlanceModifier.size(18.dp).clickable(actionRunCallback<RefreshAction>()),
         )
     }
 }
@@ -177,9 +178,9 @@ internal fun HorizontalLine() {
 /** The bottom row under a thin line: [left] text (e.g. the period's dates), the update time and refresh on the right. */
 @Composable
 internal fun WidgetFooter(left: String, updatedAt: Long) {
-    Spacer(GlanceModifier.height(6.dp))
+    Spacer(GlanceModifier.height(4.dp))
     HorizontalLine()
-    Spacer(GlanceModifier.height(6.dp))
+    Spacer(GlanceModifier.height(4.dp))
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = left,

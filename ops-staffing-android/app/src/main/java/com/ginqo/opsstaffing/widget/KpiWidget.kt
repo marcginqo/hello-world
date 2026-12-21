@@ -135,17 +135,23 @@ internal data class KpiLayout(
     val showPills: Boolean,
     val showFooter: Boolean,
     val showTrend: Boolean,
+    /** One row high: less padding and smaller labels, so value and label both fit. */
+    val compact: Boolean = false,
 ) {
     companion object {
         private const val PADDING = 20f
         private const val HEADER = 24f
-        private const val PILLS = 30f
+        private const val PILLS = 26f
         private const val GAP = 4f
-        private const val FOOTER = 32f
-        private const val LABEL = 18f
-        private const val TREND = 24f
+        private const val FOOTER = 27f
+        private const val LABEL = 16f
+        /** Height of a line of text per sp of font size (measured on a device: about 1.2). */
+        private const val VALUE_LINE = 1.2f
+        private const val TREND = 18f
         private const val STATUS = 15f
         private const val MIN_CELL = 72f
+        private const val COMPACT_PADDING = 12f
+        private const val COMPACT_LABEL = 14f
         private val VALUE_SIZES = listOf(30f, 25f, 20f, 16f)
 
         /** The largest value size that fits a cell [cell] dp wide. */
@@ -171,24 +177,33 @@ internal data class KpiLayout(
             // If even the smallest preferred layout doesn't fit (e.g. 4 KPIs on a short, wide widget), try one row.
             for (perRow in listOf(preferred, n).distinct()) {
                 val rows = (n + perRow - 1) / perRow
-                val maxSp = maxValueSp(inner / perRow)
-                for (sp in VALUE_SIZES.filter { it <= maxSp }) {
-                    var pills = hasPeriods
-                    var footer = true
-                    var trend = hasTrends
-                    fun needed() = PADDING + HEADER * fontScale + GAP +
+                val sizes = VALUE_SIZES.filter { it <= maxValueSp(inner / perRow) }
+                fun needed(sp: Float, pills: Boolean, footer: Boolean, trend: Boolean) =
+                    PADDING + HEADER * fontScale + GAP +
                         (if (pills) PILLS * fontScale else 0f) +
                         (if (footer) FOOTER * fontScale else 0f) +
                         (if (hasStatus) STATUS * fontScale else 0f) +
-                        rows * ((sp * 1.33f + LABEL) * fontScale + (if (trend) TREND else 0f))
-                    if (needed() > height) trend = false
-                    if (needed() > height) footer = false
-                    if (needed() > height) pills = false
-                    if (needed() <= height) return KpiLayout(perRow, sp, pills, footer, trend)
+                        rows * ((sp * VALUE_LINE + LABEL) * fontScale + (if (trend) TREND else 0f))
+                // First choice: everything, with the value one size smaller if that's what it takes.
+                sizes.take(2).firstOrNull { needed(it, hasPeriods, true, hasTrends) <= height }
+                    ?.let { return KpiLayout(perRow, it, hasPeriods, showFooter = true, showTrend = hasTrends) }
+                // Otherwise keep the values big and drop the extras: trend lines, then the footer, then the buttons.
+                for (sp in sizes) {
+                    var pills = hasPeriods
+                    var footer = true
+                    var trend = hasTrends
+                    if (needed(sp, pills, footer, trend) > height) trend = false
+                    if (needed(sp, pills, footer, trend) > height) footer = false
+                    if (needed(sp, pills, footer, trend) > height) pills = false
+                    if (needed(sp, pills, footer, trend) <= height) return KpiLayout(perRow, sp, pills, footer, trend)
                 }
             }
-            // Nothing fits properly: the most compact layout.
-            return KpiLayout(n, VALUE_SIZES.last(), showPills = false, showFooter = false, showTrend = false)
+            // Nothing fits properly: compact (less padding, small labels), one row, the largest value that fits.
+            val compactSp = VALUE_SIZES.filter { it <= maxValueSp(inner / n) }.firstOrNull { sp ->
+                COMPACT_PADDING + HEADER * fontScale + (if (hasStatus) STATUS * fontScale else 0f) +
+                    (sp * VALUE_LINE + COMPACT_LABEL) * fontScale <= height
+            } ?: VALUE_SIZES.last()
+            return KpiLayout(n, compactSp, showPills = false, showFooter = false, showTrend = false, compact = true)
         }
     }
 }
@@ -213,7 +228,7 @@ private fun KpiContent(title: String, snapshot: WidgetSnapshot, selected: Period
     val cycler = hasPeriods && !layout.showPills
     val timeInHeader = !layout.showFooter
     val width = size.width
-    WidgetCard {
+    WidgetCard(verticalPadding = if (layout.compact) 6.dp else 10.dp) {
         WidgetHeader(
             title,
             showLogo = width >= 170.dp || !(cycler && timeInHeader),
@@ -235,7 +250,7 @@ private fun KpiContent(title: String, snapshot: WidgetSnapshot, selected: Period
             }
         }
         if (hasPeriods && layout.showPills) PeriodSwitch(selected)
-        Spacer(GlanceModifier.height(4.dp))
+        if (!layout.compact) Spacer(GlanceModifier.height(4.dp))
         if (kpis.isEmpty()) {
             Text(
                 text = statusLine(snapshot) ?: "No KPIs yet. Open the app to add some",
@@ -285,7 +300,7 @@ private fun footerText(snapshot: WidgetSnapshot, selected: Period, hasPeriods: B
 private fun PeriodSwitch(selected: Period) {
     // Narrow widgets: a smaller font, so "WTD" fits in a quarter of the width.
     val narrow = LocalSize.current.width < 170.dp
-    Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Period.entries.forEachIndexed { i, p ->
             if (i > 0) Spacer(GlanceModifier.width(if (narrow) 3.dp else 6.dp))
             val isSelected = p == selected
@@ -341,10 +356,10 @@ private fun KpiCell(
         Text(
             text = kpi.label,
             maxLines = 1,
-            style = TextStyle(color = WidgetStyle.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center),
+            style = TextStyle(color = WidgetStyle.textSecondary, fontSize = if (layout.compact) 11.sp else 13.sp, textAlign = TextAlign.Center),
         )
         if (layout.showTrend) {
-            val heightDp = 20f
+            val heightDp = 15f
             val bitmap = Sparkline.bitmap(
                 kpi.trend,
                 widthPx = (cellWidthDp * density).toInt(),
@@ -352,7 +367,7 @@ private fun KpiCell(
                 color = accent,
                 strokePx = 2f * density,
             )
-            Spacer(GlanceModifier.height(4.dp))
+            Spacer(GlanceModifier.height(3.dp))
             if (bitmap != null) {
                 Image(
                     provider = ImageProvider(bitmap),

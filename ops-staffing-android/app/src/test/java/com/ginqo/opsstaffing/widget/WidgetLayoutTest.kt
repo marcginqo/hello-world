@@ -36,6 +36,13 @@ class WidgetLayoutTest {
         assertTrue(l.showTrend)
     }
 
+    @Test fun typicalFourByTwoKeepsTrendLinesWithASlightlySmallerValue() {
+        // Measured on an emulator: a 4×2 widget's content area is about 344×168dp (the host adds padding).
+        val l = KpiLayout.of(width = 344f, height = 168f, count = 3, hasPeriods = true, hasTrends = true)
+        assertTrue(l.showTrend && l.showPills && l.showFooter)
+        assertEquals(25f, l.valueSp)
+    }
+
     @Test fun smallWidgetDropsTrendsThenFooterThenButtons() {
         val square = KpiLayout.of(width = 170f, height = 170f, count = 4, hasPeriods = true, hasTrends = true)
         assertEquals(2, square.perRow)
@@ -59,6 +66,19 @@ class WidgetLayoutTest {
         val big = KpiLayout.of(340f, 200f, 3, hasPeriods = true, hasTrends = true, fontScale = 1.3f, hasStatus = true)
         assertTrue(normal.showTrend)
         assertFalse(big.showTrend && big.valueSp == normal.valueSp)
+    }
+
+    @Test fun oneRowHighWidgetIsCompactSoLabelsFit() {
+        // A 4×1 widget: about 344×74dp of content.
+        val l = KpiLayout.of(width = 344f, height = 74f, count = 3, hasPeriods = true, hasTrends = true)
+        assertTrue(l.compact)
+        assertEquals(3, l.perRow)
+        assertFalse(l.showPills || l.showFooter || l.showTrend)
+    }
+
+    @Test fun tableAlignsNumberColumnsRight() {
+        val rows = listOf(listOf("1", "A. Jansen", "18.4%", "$1,210"), listOf("2", "M. de Vries", "–", "(3.5K)"))
+        assertEquals(listOf(false, false, true, true), numericColumns(4, rows))
     }
 
     @Test fun narrowWidgetUsesTwoColumns() {
