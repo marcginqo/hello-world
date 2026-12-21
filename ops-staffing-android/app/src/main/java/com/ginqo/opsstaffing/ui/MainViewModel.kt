@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.ginqo.opsstaffing.auth.AuthManager
 import com.ginqo.opsstaffing.auth.TokenResult
 import com.ginqo.opsstaffing.data.AppConfig
+import com.ginqo.opsstaffing.data.AsOf
+import com.ginqo.opsstaffing.data.AsOfMode
+import com.ginqo.opsstaffing.data.DateColumn
 import com.ginqo.opsstaffing.data.Dax
 import com.ginqo.opsstaffing.data.KpiDef
 import com.ginqo.opsstaffing.data.MeasureInfo
@@ -38,6 +41,8 @@ data class SessionState(
     val measuresError: String? = null,
     val preview: TableData? = null,
     val previewError: String? = null,
+    val dateColumns: List<DateColumn> = emptyList(),
+    val dateColumnsError: String? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -178,7 +183,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val q = query.trim()
         repo.updateConfig { it.copy(tableTitle = title.trim(), tableQuery = q, tableMaxRows = maxRows.coerceIn(1, 50)) }
         // Don't show the old query's rows under the new settings while the new query runs.
-        repo.updateSnapshot { s -> if (s.tableSource == q) s else s.copy(table = null, tableSource = "", tableError = null) }
+        repo.updateSnapshot { s -> if (s.tableSource == q) s else s.copy(table = null, tableSource = "", tableError = null, tableAsOf = "") }
         updateAllWidgets(getApplication())
         RefreshWorker.refreshNow(getApplication())
         _session.update { it.copy(message = "Table widget saved") }
@@ -190,12 +195,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val token = tokenOrMessage() ?: return@launchBusy
         val cfg = repo.currentConfig()
         val modelId = graph.refresher.resolveModelId(token, cfg)
-        runCatching { graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, query.trim()) }
+        val dax = Dax.substituteAsOf(query.trim(), AsOf.resolve(cfg))
+        runCatching { graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, dax) }
             .onSuccess { t -> _session.update { it.copy(preview = t.toTableData(20)) } }
             .onFailure { e ->
                 if (e is CancellationException) throw e
                 _session.update { it.copy(previewError = e.message) }
             }
+    }
+
+    /** Saves the as-of date settings, clears data computed for the old date, and refreshes. */
+    fun saveAsOf(mode: AsOfMode, monthsBack: Int, fixedDate: String, column: String) = launchBusy {
+        if (mode == AsOfMode.FIXED && AsOf.parseOrNull(fixedDate) == null) {
+            _session.update { it.copy(message = "Enter the fixed date as YYYY-MM-DD, e.g. 2026-05-18") }
+            return@launchBusy
+        }
+        val before = repo.currentConfig()
+        val after = repo.updateConfig {
+            it.copy(
+                asOfMode = mode,
+                asOfMonthsBack = monthsBack.coerceIn(0, 120),
+                asOfFixedDate = fixedDate.trim(),
+                asOfColumn = column.trim(),
+            )
+        }
+        if (before.asOfSettings != after.asOfSettings) {
+            clearCachedData()
+            RefreshWorker.refreshNow(getApplication())
+        }
+        val label = AsOf.resolve(after)?.let { "As-of date: ${AsOf.label(it)}" } ?: "As-of date turned off"
+        _session.update { it.copy(message = label, dateColumns = emptyList()) }
+    }
+
+    /** Finds the model's date columns, so the user can pick the one that carries the "current date". */
+    fun loadDateColumns() = launchBusy {
+        val token = tokenOrMessage() ?: return@launchBusy
+        val cfg = repo.currentConfig()
+        val modelId = graph.refresher.resolveModelId(token, cfg)
+        val columns = try {
+            QueryResults.dateColumns(graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, Dax.LIST_COLUMNS_INFO))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Fall back to column names when the INFO functions aren't allowed.
+            runCatching {
+                QueryResults.dateColumnsByName(graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, Dax.LIST_COLUMNS))
+            }.getOrElse { e2 ->
+                if (e2 is CancellationException) throw e2
+                _session.update { it.copy(dateColumns = emptyList(), dateColumnsError = "Couldn't list columns: ${e2.message}") }
+                return@launchBusy
+            }
+        }
+        _session.update {
+            it.copy(dateColumns = columns, dateColumnsError = if (columns.isEmpty()) "No date columns found." else null)
+        }
     }
 
     fun setRefreshMinutes(minutes: Int) = launchBusy {
@@ -218,7 +271,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun clearCachedData() {
-        repo.updateSnapshot { it.copy(kpis = emptyList(), kpiSource = emptyList(), table = null, tableSource = "", kpiError = null, tableError = null) }
+        repo.updateSnapshot {
+            it.copy(
+                kpis = emptyList(), kpiSource = emptyList(), kpiError = null, kpiAsOf = "",
+                table = null, tableSource = "", tableError = null, tableAsOf = "",
+            )
+        }
         updateAllWidgets(getApplication())
     }
 

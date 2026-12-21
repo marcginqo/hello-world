@@ -77,6 +77,7 @@ private fun TableContent(title: String, snapshot: WidgetSnapshot) {
             .padding(12.dp),
     ) {
         WidgetHeader(title, snapshot.tableUpdatedAt)
+        AsOfLine(snapshot.tableAsOf)
         Spacer(GlanceModifier.height(6.dp))
         val table = snapshot.table
         val message = when {

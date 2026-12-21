@@ -13,6 +13,7 @@ import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.ActionCallback
@@ -29,6 +30,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.ColorFilter
 import com.ginqo.opsstaffing.R
+import com.ginqo.opsstaffing.data.AsOf
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.work.RefreshWorker
 
@@ -81,6 +83,23 @@ internal fun WidgetHeader(title: String, updatedAt: Long) {
             modifier = GlanceModifier.size(20.dp).clickable(actionRunCallback<RefreshAction>()),
         )
     }
+}
+
+/** A small "As of Mon, May 18, 2026" line, shown when the data was computed for an as-of date. */
+@Composable
+internal fun AsOfLine(asOfIso: String) {
+    if (asOfIso.isEmpty()) return
+    val size = LocalSize.current
+    // Leave the room to the numbers when the widget is very short.
+    if (size.height < 100.dp) return
+    // Narrow widgets get "As of May 18", wider ones "As of Mon, May 18, 2026".
+    val label = if (size.width < 200.dp) AsOf.shortLabel(asOfIso) else AsOf.label(asOfIso)
+    if (label.isEmpty()) return
+    Text(
+        text = "As of $label",
+        maxLines = 1,
+        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp),
+    )
 }
 
 /**

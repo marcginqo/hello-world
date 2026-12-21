@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 /** Shows up to four KPI values from the semantic model in a 2×2 grid, or one row when the widget is wide. */
 class KpiWidget : GlanceAppWidget() {
 
-    override val sizeMode = SizeMode.Responsive(setOf(SMALL, WIDE, LARGE))
+    override val sizeMode = SizeMode.Responsive(setOf(SHORT, SMALL, SHORT_WIDE, WIDE, LARGE))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = context.graph.repository
@@ -55,6 +55,9 @@ class KpiWidget : GlanceAppWidget() {
     }
 
     companion object {
+        /** Resized down to 1 row high: no room for the as-of line. */
+        val SHORT = DpSize(110.dp, 80.dp)
+        val SHORT_WIDE = DpSize(250.dp, 80.dp)
         val SMALL = DpSize(110.dp, 110.dp)
         val WIDE = DpSize(250.dp, 110.dp)
         val LARGE = DpSize(250.dp, 180.dp)
@@ -101,6 +104,7 @@ private fun KpiContent(title: String, snapshot: WidgetSnapshot) {
             .clickable(actionStartActivity<MainActivity>()),
     ) {
         WidgetHeader(title, snapshot.kpisUpdatedAt)
+        AsOfLine(snapshot.kpiAsOf)
         Spacer(GlanceModifier.height(6.dp))
         val kpis = snapshot.kpis
         if (kpis.isEmpty()) {

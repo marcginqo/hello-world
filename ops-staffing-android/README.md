@@ -75,8 +75,18 @@ Needs JDK 17 or newer and Android SDK platform 37.2. Android Studio installs the
    ORDER BY [Open roles] DESC
    ```
    Keep the query small: the widget shows the first *Max rows* rows and up to 6 columns.
-6. Long-press the home screen, choose **Widgets → OPS Staffing**, and place either widget.
-7. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app. The time in the corner is when that widget's data was last fetched.
+6. **As-of date** (optional): the date the model should treat as "today".
+   * **Rolling:** today minus *N* months (default 7), moved back to the same weekday as today. For example, on Monday Dec 21, 2026 it uses **Monday May 18, 2026**. It moves forward every day, and the app shows the date it will use.
+   * **Fixed date:** always the same day.
+   * To pass the date to the model, either:
+     * pick a **date column** (*Find date columns in model*). Every KPI is then calculated as
+       `CALCULATE(<KPI>, TREATAS({DATE(2026, 5, 18)}, 'Reference Date'[Date]))`, or
+     * type **`@AsOfDate`** in a KPI expression or the table query, e.g.
+       `CALCULATE([Headcount], 'Date'[Date] <= @AsOfDate)`. When the as-of date is off, `@AsOfDate` becomes `TODAY()`.
+   * The widgets show the date they were calculated for ("As of Mon, May 18, 2026").
+   * If your measures use `TODAY()` internally, neither option can change that. The model needs to read the date from a column or parameter instead.
+7. Long-press the home screen, choose **Widgets → OPS Staffing**, and place either widget.
+8. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app. The time in the corner is when that widget's data was last fetched.
 
 ## Troubleshooting
 | Message | Fix |

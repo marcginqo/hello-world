@@ -133,6 +133,25 @@ object QueryResults {
         )
     }.sortedWith(compareBy({ it.table.lowercase() }, { it.name.lowercase() }))
 
+    /** Reads date columns from INFO.VIEW.COLUMNS() output (columns whose DataType mentions "date"). */
+    fun dateColumns(table: QueryTable): List<DateColumn> = table.rows.mapNotNull { r ->
+        fun col(name: String) = r.entries.firstOrNull { QueryTable.shortName(it.key).equals(name, ignoreCase = true) }
+            ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }
+        val type = col("DataType") ?: return@mapNotNull null
+        if (!type.contains("date", ignoreCase = true)) return@mapNotNull null
+        val name = col("Name") ?: col("ExplicitName") ?: return@mapNotNull null
+        DateColumn(table = col("Table") ?: return@mapNotNull null, column = name)
+    }.distinct().sortedWith(compareBy({ it.table.lowercase() }, { it.column.lowercase() }))
+
+    /** Fallback when INFO.VIEW.COLUMNS() isn't allowed: COLUMNSTATISTICS() columns whose name mentions "date". */
+    fun dateColumnsByName(table: QueryTable): List<DateColumn> = table.rows.mapNotNull { r ->
+        fun col(name: String) = r.entries.firstOrNull { QueryTable.shortName(it.key).equals(name, ignoreCase = true) }
+            ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }
+        val t = col("Table Name") ?: return@mapNotNull null
+        val c = col("Column Name") ?: return@mapNotNull null
+        if (!c.contains("date", ignoreCase = true) || c.startsWith("RowNumber")) null else DateColumn(t, c)
+    }.distinct().sortedWith(compareBy({ it.table.lowercase() }, { it.column.lowercase() }))
+
     /** Reads the `value` array of a GET datasets response. */
     fun semanticModels(body: String): List<SemanticModel> {
         val root = runCatching { json.parseToJsonElement(body).jsonObject }

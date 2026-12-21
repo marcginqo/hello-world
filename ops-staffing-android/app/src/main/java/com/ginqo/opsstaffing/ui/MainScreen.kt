@@ -49,6 +49,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ginqo.opsstaffing.BuildConfig
 import com.ginqo.opsstaffing.auth.AuthManager
 import com.ginqo.opsstaffing.data.AppConfig
+import com.ginqo.opsstaffing.data.AsOf
+import com.ginqo.opsstaffing.data.AsOfMode
+import com.ginqo.opsstaffing.data.Dax
 import com.ginqo.opsstaffing.data.TableData
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 
@@ -80,6 +83,7 @@ fun MainScreen(viewModel: MainViewModel, onSignIn: () -> Unit) {
             if (session.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             item { AccountCard(viewModel, cfg, session, onSignIn) }
             item { ModelCard(viewModel, cfg, session) }
+            item { AsOfCard(viewModel, cfg, session) }
             item { KpiCard(viewModel, cfg, session) }
             item { TableCard(viewModel, cfg, session) }
             item { RefreshCard(viewModel, cfg, snapshot, session) }
@@ -184,10 +188,123 @@ private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("3. As-of date") {
+    var mode by rememberSaveable(cfg.asOfMode) { mutableStateOf(cfg.asOfMode) }
+    var months by rememberSaveable(cfg.asOfMonthsBack) { mutableStateOf(cfg.asOfMonthsBack.toString()) }
+    var fixed by rememberSaveable(cfg.asOfFixedDate) { mutableStateOf(cfg.asOfFixedDate) }
+    var column by rememberSaveable(cfg.asOfColumn) { mutableStateOf(cfg.asOfColumn) }
+    var showPicker by remember { mutableStateOf(false) }
+
+    Text(
+        "The date the app passes to the model as \"today\". The rolling option uses today minus N months, moved back to the same weekday.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(AsOfMode.OFF to "Off", AsOfMode.ROLLING to "Rolling", AsOfMode.FIXED to "Fixed date").forEach { (m, label) ->
+            FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(label) }, enabled = !session.busy)
+        }
+    }
+    // One parse for both the preview and Save, so what's shown is what gets saved.
+    val monthsValue = months.toIntOrNull()?.takeIf { it in 0..120 }
+    val draft = cfg.copy(
+        asOfMode = mode,
+        asOfMonthsBack = monthsValue ?: cfg.asOfMonthsBack,
+        asOfFixedDate = fixed,
+    )
+    val usesPlaceholder = cfg.kpis.any { Dax.containsAsOf(it.expression) } || Dax.containsAsOf(cfg.tableQuery)
+    when (mode) {
+        AsOfMode.OFF -> {
+            Text(
+                "No date is passed, so the model's own default applies. Any ${Dax.AS_OF_PLACEHOLDER} in your KPIs or table query becomes TODAY().",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (usesPlaceholder) {
+                Text(
+                    "Your KPIs or table query use ${Dax.AS_OF_PLACEHOLDER}. With the as-of date off, they'll use today's date, which may be after the model's data.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        AsOfMode.ROLLING -> {
+            OutlinedTextField(
+                months, { months = it.filter(Char::isDigit).take(3) },
+                label = { Text("Months back (0–120)") }, singleLine = true,
+                isError = monthsValue == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(160.dp),
+            )
+        }
+        AsOfMode.FIXED -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                fixed, { fixed = it.trim() }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true,
+                modifier = Modifier.width(200.dp),
+            )
+            OutlinedButton(onClick = { showPicker = true }) { Text("Pick") }
+        }
+    }
+    AsOf.resolve(draft)?.let { d ->
+        Text("Today this gives: ${AsOf.label(d)}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    }
+    if (mode != AsOfMode.OFF) {
+        OutlinedTextField(
+            column, { column = it },
+            label = { Text("Date column to filter (optional), e.g. 'Reference Date'[Date]") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            supportingText = {
+                Text("Every KPI is calculated with this column set to the as-of date. The table query isn't filtered by it: type ${Dax.AS_OF_PLACEHOLDER} in the query (or in a KPI expression) wherever the date should go.")
+            },
+        )
+        OutlinedButton(onClick = viewModel::loadDateColumns, enabled = !session.busy && cfg.workspaceId.isNotBlank()) {
+            Text("Find date columns in model")
+        }
+        session.dateColumnsError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (session.dateColumns.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                session.dateColumns.forEach { c ->
+                    FilterChip(
+                        selected = column.trim() == c.reference,
+                        onClick = { column = c.reference },
+                        label = { Text(c.reference) },
+                    )
+                }
+            }
+        }
+    }
+    Button(
+        onClick = {
+            val m = monthsValue ?: cfg.asOfMonthsBack
+            months = m.toString()
+            viewModel.saveAsOf(mode, m, fixed, if (mode == AsOfMode.OFF) cfg.asOfColumn else column)
+        },
+        enabled = !session.busy && (mode != AsOfMode.ROLLING || monthsValue != null),
+    ) { Text("Save as-of date") }
+
+    if (showPicker) {
+        val initial = AsOf.parseOrNull(fixed) ?: java.time.LocalDate.now()
+        val state = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = initial.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let {
+                        fixed = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+                    }
+                    showPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+        ) { androidx.compose.material3.DatePicker(state = state) }
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) =
-    Section("3. KPI widget (up to ${AppConfig.MAX_KPIS})") {
+    Section("4. KPI widget (up to ${AppConfig.MAX_KPIS})") {
         if (cfg.kpis.isEmpty()) Text("No KPIs yet. Pick measures below, or type a DAX expression.")
         cfg.kpis.forEach { k ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -232,7 +349,7 @@ private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionSt
     }
 
 @Composable
-private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("4. Table widget") {
+private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("5. Table widget") {
     var title by rememberSaveable(cfg.tableTitle) { mutableStateOf(cfg.tableTitle) }
     var query by rememberSaveable(cfg.tableQuery) { mutableStateOf(cfg.tableQuery) }
     var rows by rememberSaveable(cfg.tableMaxRows) { mutableStateOf(cfg.tableMaxRows.toString()) }
@@ -288,7 +405,7 @@ private fun PreviewTable(t: TableData) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("5. Refresh") {
+private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("6. Refresh") {
     Text("Background refresh every:", style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AppConfig.REFRESH_CHOICES.forEach { m ->

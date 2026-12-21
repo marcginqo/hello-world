@@ -26,8 +26,22 @@ data class AppConfig(
     val tableQuery: String = "",
     val tableMaxRows: Int = 8,
     val refreshMinutes: Int = 30,
+    /** Whether and how a "current date" is passed to the model. */
+    val asOfMode: AsOfMode = AsOfMode.OFF,
+    /** For [AsOfMode.ROLLING]: how many months to go back from today. */
+    val asOfMonthsBack: Int = 7,
+    /** For [AsOfMode.FIXED]: an ISO date, e.g. 2026-05-18. */
+    val asOfFixedDate: String = "",
+    /**
+     * Optional column that carries the date into the model, e.g. 'Reference Date'[Date].
+     * When set, every KPI is evaluated with that column filtered to the as-of date.
+     */
+    val asOfColumn: String = "",
 ) {
     val hasWidgetContent: Boolean get() = kpis.isNotEmpty() || tableQuery.isNotBlank()
+
+    /** The settings that change query results without changing the KPI list or the table query. */
+    val asOfSettings: List<Any> get() = listOf(asOfMode, asOfMonthsBack, asOfFixedDate.trim(), asOfColumn.trim())
 
     companion object {
         const val MAX_KPIS = 4
@@ -61,12 +75,16 @@ data class WidgetSnapshot(
     val kpiError: String? = null,
     /** Epoch millis when [kpis] were last fetched successfully, or 0. */
     val kpisUpdatedAt: Long = 0L,
+    /** The as-of date (ISO) [kpis] were computed for, or empty if none was passed. */
+    val kpiAsOf: String = "",
     val table: TableData? = null,
     /** The DAX query [table] came from. */
     val tableSource: String = "",
     val tableError: String? = null,
     /** Epoch millis when [table] was last fetched successfully, or 0. */
     val tableUpdatedAt: Long = 0L,
+    /** The as-of date (ISO) [table] was computed for, or empty if none was passed. */
+    val tableAsOf: String = "",
     /** The last refresh attempt failed as a whole: signed out, network down, and so on. */
     val status: Status = Status.NOT_CONFIGURED,
     val statusMessage: String? = null,
@@ -83,6 +101,11 @@ data class MeasureInfo(
     /** The measure's static format string, e.g. "0.0%" or "\$#,0". Blank for dynamic or default formats. */
     val formatString: String = "",
 )
+
+/** A date column in the model, as a DAX reference such as 'Reference Date'[Date]. */
+data class DateColumn(val table: String, val column: String) {
+    val reference: String get() = Dax.columnRef(table, column)
+}
 
 /** A semantic model (dataset) in a workspace. */
 @Serializable
