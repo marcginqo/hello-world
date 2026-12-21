@@ -100,8 +100,13 @@ Needs JDK 17 or newer and Android SDK platform 37.2. Android Studio installs the
    * Turn periods off for a single KPI (e.g. headcount, a point-in-time value) with its switch in the KPI list. KPIs that use `@AsOfDate` start with periods off, because they set their own date window.
    * On a widget only one row high, the header shows the period. Tap it to cycle WTD → MTD → QTD → YTD.
    * Each widget remembers its own period. *New widgets start on* sets the period a new widget starts with.
+   * **Trend lines** (switch at the bottom of the card, on by default): a small line under each KPI value showing its last 8 complete weeks
+     (the current, unfinished week is left out). They come from a second query with one value per week. If that query fails, the KPIs still show, just without lines.
 9. Long-press the home screen, choose **Widgets → OPS Staffing**, and place either widget.
-10. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app. The time in the corner is when that widget's data was last fetched.
+10. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app. The time next to ↻ is when that widget's data was last fetched.
+
+   The widgets are a navy card: the app name and the scope at the top, the period buttons, the KPI values (each KPI has its own colour, also used for its trend line), and at the bottom the period's dates, the update time and ↻.
+   The layout adapts to the widget's size: on smaller widgets the trend lines go first, then the bottom row, then the period buttons (the header then shows *YTD ▸*, tap to switch).
 
 ## Troubleshooting
 | Message | Fix |
@@ -132,7 +137,8 @@ app/src/main/java/com/ginqo/opsstaffing/
   data/Repository.kt         DataStore: settings and widget snapshot
   work/Refresher.kt          One refresh: token → model ID → queries → snapshot → widgets
   work/RefreshWorker.kt      WorkManager scheduling (periodic and refresh-now)
-  widget/KpiWidget.kt        KPI widget (Glance)
+  widget/KpiWidget.kt        KPI widget (Glance) and its size-dependent layout
+  widget/Sparkline.kt        Draws a trend line into a bitmap (widgets can't draw shapes)
   widget/TableWidget.kt      Table widget (Glance)
   ui/                        Settings screen (Compose)
 ```

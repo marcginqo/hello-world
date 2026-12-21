@@ -54,6 +54,8 @@ data class AppConfig(
     val scopeColumn: String = "",
     /** ... and the values to keep, as DAX literals, e.g. "EMS Operations" (with quotes) or 42. */
     val scopeValues: List<String> = emptyList(),
+    /** Draw a trend line of the last [Dax.TREND_WEEKS] weeks under each KPI on the widget. Needs [periodColumn]. */
+    val showTrends: Boolean = true,
 ) {
     val scopeEnabled: Boolean get() = scopeColumn.isNotBlank() && scopeValues.isNotEmpty()
 
@@ -61,6 +63,9 @@ data class AppConfig(
     val scopeLabel: String? get() = if (scopeEnabled) scopeValues.joinToString(", ") { Dax.literalDisplay(it) } else null
 
     val periodsEnabled: Boolean get() = periodColumn.isNotBlank()
+
+    /** True when trend lines are wanted and can be computed (they filter the period column by week). */
+    val trendsEnabled: Boolean get() = showTrends && periodsEnabled
 
     val hasWidgetContent: Boolean get() = kpis.isNotEmpty() || tableQuery.isNotBlank()
 
@@ -83,6 +88,11 @@ data class KpiValue(
     val display: String,
     /** The value for each to-date period. Empty when periods are off or don't apply to this KPI. */
     val periods: Map<Period, String> = emptyMap(),
+    /**
+     * Weekly values for the widget's trend line, oldest first, ending with the week of the as-of date
+     * (see [Dax.trendQuery]). Empty when trends are off or couldn't be loaded; null entries are blank weeks.
+     */
+    val trend: List<Double?> = emptyList(),
 ) {
     fun valueFor(period: Period): String = periods[period] ?: display
 }

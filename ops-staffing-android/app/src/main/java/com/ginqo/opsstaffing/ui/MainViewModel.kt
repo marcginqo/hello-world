@@ -257,6 +257,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Turns the KPI widget's trend lines on or off. Turning them on fetches them straight away. */
+    fun setShowTrends(show: Boolean) = launchBusy {
+        repo.updateConfig { it.copy(showTrends = show) }
+        if (show) RefreshWorker.refreshNow(getApplication()) else updateAllWidgets(getApplication())
+    }
+
     /** Lists the model's text columns, to pick the scope column (e.g. the one holding "EMS Operations"). */
     fun loadScopeColumns() = launchBusy {
         _session.update { it.copy(scopeColumns = emptyList(), scopeError = null) }

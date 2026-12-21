@@ -4,27 +4,34 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
+import androidx.compose.ui.graphics.Color
+import androidx.glance.layout.Box
+import androidx.glance.layout.ContentScale
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.layout.fillMaxSize
+import com.ginqo.opsstaffing.R
+import androidx.glance.layout.width
+import androidx.glance.unit.ColorProvider
+import com.ginqo.opsstaffing.data.AppConfig
+import com.ginqo.opsstaffing.data.Dax
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.appWidgetBackground
-import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
@@ -46,14 +53,17 @@ import androidx.glance.currentState
 import androidx.glance.text.TextAlign
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.graph
-import com.ginqo.opsstaffing.ui.MainActivity
 import com.ginqo.opsstaffing.work.RefreshWorker
 import kotlinx.coroutines.launch
 
-/** Shows up to four KPI values from the semantic model in a 2×2 grid, or one row when the widget is wide. */
+/**
+ * Shows up to four KPI values from the semantic model on a navy card: one row when there's room, otherwise 2×2,
+ * with WTD/MTD/QTD/YTD buttons and an 8-week trend line under each value when the widget is tall enough.
+ */
 class KpiWidget : GlanceAppWidget() {
 
-    override val sizeMode = SizeMode.Responsive(setOf(SHORT, SMALL, TALL, SHORT_WIDE, WIDE, WIDE_TALL, LARGE))
+    // Exact: the layout is worked out for the widget's real size (see KpiLayout), not for a few fixed buckets.
+    override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = context.graph.repository
@@ -66,22 +76,12 @@ class KpiWidget : GlanceAppWidget() {
             val selected = Period.parse(currentState<Preferences>()[PERIOD_KEY]) ?: config.defaultPeriod
             // With a scope set, the title says which scope the numbers are for (e.g. "EMS Operations").
             val title = config.scopeLabel ?: config.modelName.ifBlank { "Fabric KPIs" }
-            GlanceTheme { KpiContent(title, snapshot, selected) }
+            KpiContent(title, snapshot, selected, showTrends = config.trendsEnabled)
         }
     }
 
     companion object {
         val PERIOD_KEY = stringPreferencesKey("period")
-
-        /** Resized down to 1 row high: no room for the as-of line. */
-        val SHORT = DpSize(110.dp, 80.dp)
-        val SHORT_WIDE = DpSize(250.dp, 80.dp)
-        val SMALL = DpSize(110.dp, 110.dp)
-        /** Tall enough for the period buttons and the date-range line on top of the KPI rows. */
-        val TALL = DpSize(110.dp, 150.dp)
-        val WIDE = DpSize(250.dp, 110.dp)
-        val WIDE_TALL = DpSize(250.dp, 150.dp)
-        val LARGE = DpSize(250.dp, 180.dp)
     }
 }
 
@@ -125,68 +125,181 @@ class SelectPeriodAction : ActionCallback {
     }
 }
 
-@Composable
-private fun KpiContent(title: String, snapshot: WidgetSnapshot, selected: Period) {
-    val size = LocalSize.current
-    Column(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .appWidgetBackground()
-            .cornerRadius(20.dp)
-            .background(GlanceTheme.colors.widgetBackground)
-            .padding(12.dp)
-            .clickable(actionStartActivity<MainActivity>()),
-    ) {
-        val hasPeriods = snapshot.kpis.any { it.periods.isNotEmpty() }
-        // One row high: no room for the buttons, so the header shows the period and a tap cycles to the next one.
-        val compact = hasPeriods && size.height < 100.dp
-        WidgetHeader(title, snapshot.kpisUpdatedAt, cyclePeriod = if (compact) selected else null)
-        if (hasPeriods) {
-            if (!compact) PeriodSwitch(selected)
-            PeriodRangeLine(snapshot, selected)
-        } else {
-            AsOfLine(snapshot.kpiAsOf)
+/**
+ * What fits, worked out from the widget's size: how many KPIs per row and how big the values are, and whether
+ * there's room for the trend lines, the footer and the period buttons (dropped in that order).
+ */
+internal data class KpiLayout(
+    val perRow: Int,
+    val valueSp: Float,
+    val showPills: Boolean,
+    val showFooter: Boolean,
+    val showTrend: Boolean,
+) {
+    companion object {
+        private const val PADDING = 20f
+        private const val HEADER = 24f
+        private const val PILLS = 30f
+        private const val GAP = 4f
+        private const val FOOTER = 32f
+        private const val LABEL = 18f
+        private const val TREND = 24f
+        private const val STATUS = 15f
+        private const val MIN_CELL = 72f
+        private val VALUE_SIZES = listOf(30f, 25f, 20f, 16f)
+
+        /** The largest value size that fits a cell [cell] dp wide. */
+        private fun maxValueSp(cell: Float) = when {
+            cell >= 110f -> 30f
+            cell >= 88f -> 25f
+            cell >= 70f -> 20f
+            else -> 16f
         }
-        Spacer(GlanceModifier.height(4.dp))
-        val kpis = snapshot.kpis
-        if (kpis.isEmpty()) {
-            Text(
-                text = statusLine(snapshot) ?: "No KPIs yet. Open the app to add some",
-                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
-            )
-            return@Column
-        }
-        val perRow = if (size.width >= KpiWidget.WIDE.width && size.height < KpiWidget.LARGE.height) 4 else 2
-        kpis.chunked(perRow).forEach { rowItems ->
-            Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                rowItems.forEach { KpiCell(it, selected, GlanceModifier.defaultWeight()) }
-                repeat(perRow - rowItems.size) { Spacer(GlanceModifier.defaultWeight()) }
+
+        /**
+         * [width] and [height] in dp; [count] KPIs. [fontScale] is the user's font size setting (text grows with it);
+         * [hasStatus] adds room for the one-line error under the KPIs.
+         */
+        fun of(
+            width: Float, height: Float, count: Int, hasPeriods: Boolean, hasTrends: Boolean,
+            fontScale: Float = 1f, hasStatus: Boolean = false,
+        ): KpiLayout {
+            val n = count.coerceIn(1, AppConfig.MAX_KPIS)
+            val inner = width - 28f
+            // Preferred: one row when each value gets enough room and the widget isn't tall enough for two rows anyway.
+            val preferred = if (inner / n >= MIN_CELL && (n <= 2 || height < 250f)) n else minOf(2, n)
+            // If even the smallest preferred layout doesn't fit (e.g. 4 KPIs on a short, wide widget), try one row.
+            for (perRow in listOf(preferred, n).distinct()) {
+                val rows = (n + perRow - 1) / perRow
+                val maxSp = maxValueSp(inner / perRow)
+                for (sp in VALUE_SIZES.filter { it <= maxSp }) {
+                    var pills = hasPeriods
+                    var footer = true
+                    var trend = hasTrends
+                    fun needed() = PADDING + HEADER * fontScale + GAP +
+                        (if (pills) PILLS * fontScale else 0f) +
+                        (if (footer) FOOTER * fontScale else 0f) +
+                        (if (hasStatus) STATUS * fontScale else 0f) +
+                        rows * ((sp * 1.33f + LABEL) * fontScale + (if (trend) TREND else 0f))
+                    if (needed() > height) trend = false
+                    if (needed() > height) footer = false
+                    if (needed() > height) pills = false
+                    if (needed() <= height) return KpiLayout(perRow, sp, pills, footer, trend)
+                }
             }
-        }
-        (statusLine(snapshot) ?: snapshot.kpiError?.lineSequence()?.firstOrNull())?.let {
-            Text(text = it, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.error, fontSize = 10.sp))
+            // Nothing fits properly: the most compact layout.
+            return KpiLayout(n, VALUE_SIZES.last(), showPills = false, showFooter = false, showTrend = false)
         }
     }
 }
 
-/** The WTD · MTD · QTD · YTD buttons. The selected one is highlighted. */
+private val PERIOD_NAMES = mapOf(
+    Period.WTD to "Week to date", Period.MTD to "Month to date", Period.QTD to "Quarter to date", Period.YTD to "Year to date",
+)
+
+@Composable
+private fun KpiContent(title: String, snapshot: WidgetSnapshot, selected: Period, showTrends: Boolean) {
+    val size = LocalSize.current
+    val kpis = snapshot.kpis
+    val hasPeriods = kpis.any { it.periods.isNotEmpty() }
+    val hasTrends = showTrends && kpis.any { k -> k.trend.count { it != null } >= 2 }
+    val context = LocalContext.current
+    val status = statusLine(snapshot) ?: snapshot.kpiError?.lineSequence()?.firstOrNull()
+    val layout = KpiLayout.of(
+        size.width.value, size.height.value, kpis.size, hasPeriods, hasTrends,
+        fontScale = context.resources.configuration.fontScale, hasStatus = status != null && kpis.isNotEmpty(),
+    )
+    // The header has a fixed width budget: what moves into it (cycler, time, refresh) pushes out the extras first.
+    val cycler = hasPeriods && !layout.showPills
+    val timeInHeader = !layout.showFooter
+    val width = size.width
+    WidgetCard {
+        WidgetHeader(
+            title,
+            showLogo = width >= 170.dp || !(cycler && timeInHeader),
+            showAppName = width >= (if (timeInHeader || cycler) 360.dp else 230.dp),
+        ) {
+            when {
+                // No room for the buttons: the header shows the period, and a tap moves to the next one.
+                cycler -> PeriodCycler(selected)
+                hasPeriods && width >= 300.dp && !timeInHeader -> Text(
+                    text = PERIOD_NAMES.getValue(selected),
+                    maxLines = 1,
+                    style = TextStyle(color = WidgetStyle.textSecondary, fontSize = 12.sp),
+                )
+            }
+            if (timeInHeader) {
+                Spacer(GlanceModifier.width(6.dp))
+                // Narrow: just the refresh button, so it's never pushed off the edge.
+                UpdatedAndRefresh(snapshot.kpisUpdatedAt, showTime = width >= 220.dp)
+            }
+        }
+        if (hasPeriods && layout.showPills) PeriodSwitch(selected)
+        Spacer(GlanceModifier.height(4.dp))
+        if (kpis.isEmpty()) {
+            Text(
+                text = statusLine(snapshot) ?: "No KPIs yet. Open the app to add some",
+                style = TextStyle(color = WidgetStyle.textSecondary, fontSize = 12.sp),
+                modifier = GlanceModifier.defaultWeight(),
+            )
+        } else {
+            val density = LocalContext.current.resources.displayMetrics.density
+            val cellWidthDp = (size.width.value - 28f) / layout.perRow - 12f
+            kpis.withIndex().chunked(layout.perRow).forEach { rowItems ->
+                Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
+                    rowItems.forEachIndexed { col, (index, kpi) ->
+                        // The padding sits on an outer box: a background also fills its own view's padding.
+                        if (col > 0) Box(GlanceModifier.width(1.dp).fillMaxHeight().padding(vertical = 8.dp)) {
+                            Box(GlanceModifier.fillMaxSize().background(WidgetStyle.divider)) {}
+                        }
+                        KpiCell(kpi, index, selected, layout, cellWidthDp, density, GlanceModifier.defaultWeight())
+                    }
+                    repeat(layout.perRow - rowItems.size) { Spacer(GlanceModifier.defaultWeight()) }
+                }
+            }
+            status?.let { Text(text = it, maxLines = 1, style = TextStyle(color = WidgetStyle.error, fontSize = 11.sp)) }
+        }
+        if (layout.showFooter) WidgetFooter(footerText(snapshot, selected, hasPeriods, size.width < 250.dp), snapshot.kpisUpdatedAt)
+    }
+}
+
+/** The footer's left side: the selected period's dates ("YTD · Jan 1 – May 18, 2026"), or the as-of date. */
+private fun footerText(snapshot: WidgetSnapshot, selected: Period, hasPeriods: Boolean, narrow: Boolean): String {
+    if (hasPeriods) {
+        val end = AsOf.parseOrNull(snapshot.kpiPeriodEnd)
+        val start = snapshot.kpiPeriodStarts[selected]?.let(AsOf::parseOrNull)
+        if (end != null && start != null) {
+            return if (narrow) Periods.rangeLabel(start, end, withYear = false)
+            else "${selected.short} · " + Periods.rangeLabel(start, end, withYear = true)
+        }
+    }
+    return asOfText(snapshot.kpiAsOf, narrow)
+}
+
+/**
+ * The WTD · MTD · QTD · YTD buttons. Every button always gets an explicit background (blue when selected,
+ * light grey otherwise; rounded drawables, so the corners are round on every Android version): a home screen reapplies a new widget layout over the old views, so a button whose
+ * background was simply left out kept the blue from when it was last selected.
+ */
 @Composable
 private fun PeriodSwitch(selected: Period) {
-    // Narrow widgets: a smaller font and no bold, so "WTD" fits in a quarter of ~86dp.
-    val narrow = LocalSize.current.width < 150.dp
-    Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Period.entries.forEach { p ->
+    // Narrow widgets: a smaller font, so "WTD" fits in a quarter of the width.
+    val narrow = LocalSize.current.width < 170.dp
+    Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Period.entries.forEachIndexed { i, p ->
+            if (i > 0) Spacer(GlanceModifier.width(if (narrow) 3.dp else 6.dp))
             val isSelected = p == selected
-            val base = GlanceModifier.defaultWeight().padding(vertical = 2.dp)
-                .clickable(actionRunCallback<SelectPeriodAction>(actionParametersOf(SelectPeriodAction.PeriodParam to p.name)))
             Text(
                 text = p.short,
                 maxLines = 1,
-                modifier = if (isSelected) base.background(GlanceTheme.colors.primaryContainer).cornerRadius(8.dp) else base,
+                modifier = GlanceModifier.defaultWeight()
+                    .background(ImageProvider(if (isSelected) R.drawable.pill_selected else R.drawable.pill_unselected))
+                    .padding(vertical = 3.dp)
+                    .clickable(actionRunCallback<SelectPeriodAction>(actionParametersOf(SelectPeriodAction.PeriodParam to p.name))),
                 style = TextStyle(
-                    color = if (isSelected) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onSurfaceVariant,
-                    fontSize = if (narrow) 10.sp else 11.sp,
-                    fontWeight = if (isSelected && !narrow) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) WidgetStyle.onPillSelected else WidgetStyle.onPillUnselected,
+                    fontSize = if (narrow) 11.sp else 12.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
                 ),
             )
@@ -194,36 +307,63 @@ private fun PeriodSwitch(selected: Period) {
     }
 }
 
-/** "YTD · Jan 1 – May 18, 2026", or just "Jan 1 – May 18" on a narrow widget. */
+/** Compact widgets: "YTD ▸" in the header; a tap moves to the next period (WTD → MTD → QTD → YTD → WTD). */
 @Composable
-private fun PeriodRangeLine(snapshot: WidgetSnapshot, selected: Period) {
-    val size = LocalSize.current
-    // Only where there's room left for the KPI numbers (the TALL and larger sizes).
-    if (size.height < KpiWidget.TALL.height) return
-    val end = AsOf.parseOrNull(snapshot.kpiPeriodEnd) ?: return
-    val start = snapshot.kpiPeriodStarts[selected]?.let(AsOf::parseOrNull) ?: return
-    val wide = size.width >= 200.dp
-    val text = if (wide) "${selected.short} · " + Periods.rangeLabel(start, end, withYear = true)
-    else Periods.rangeLabel(start, end, withYear = false)
+private fun PeriodCycler(selected: Period) {
+    val next = Period.entries[(selected.ordinal + 1) % Period.entries.size]
     Text(
-        text = text,
+        text = selected.short + " ▸",
         maxLines = 1,
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp),
+        style = TextStyle(color = WidgetStyle.onPillSelected, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+        modifier = GlanceModifier
+            .background(ImageProvider(R.drawable.pill_selected))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clickable(actionRunCallback<SelectPeriodAction>(actionParametersOf(SelectPeriodAction.PeriodParam to next.name))),
     )
 }
 
 @Composable
-private fun KpiCell(kpi: KpiValue, selected: Period, modifier: GlanceModifier) {
-    Column(modifier = modifier.padding(horizontal = 2.dp)) {
+private fun KpiCell(
+    kpi: KpiValue, index: Int, selected: Period, layout: KpiLayout, cellWidthDp: Float, density: Float, modifier: GlanceModifier,
+) {
+    val accent = WidgetStyle.accent(index)
+    Column(modifier = modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = kpi.valueFor(selected),
             maxLines = 1,
-            style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(
+                color = ColorProvider(Color(accent)),
+                fontSize = layout.valueSp.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            ),
         )
         Text(
             text = kpi.label,
             maxLines = 1,
-            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+            style = TextStyle(color = WidgetStyle.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center),
         )
+        if (layout.showTrend) {
+            val heightDp = 20f
+            val bitmap = Sparkline.bitmap(
+                kpi.trend,
+                widthPx = (cellWidthDp * density).toInt(),
+                heightPx = (heightDp * density).toInt(),
+                color = accent,
+                strokePx = 2f * density,
+            )
+            Spacer(GlanceModifier.height(4.dp))
+            if (bitmap != null) {
+                Image(
+                    provider = ImageProvider(bitmap),
+                    contentDescription = "${kpi.label}: trend over the last ${Dax.TREND_WEEKS} weeks",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = GlanceModifier.fillMaxWidth().height(heightDp.dp),
+                )
+            } else {
+                // Keeps the values of all KPIs on one line when one of them has no trend.
+                Spacer(GlanceModifier.height(heightDp.dp))
+            }
+        }
     }
 }

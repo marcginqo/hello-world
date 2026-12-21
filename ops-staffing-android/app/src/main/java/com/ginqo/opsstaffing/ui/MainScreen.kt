@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -480,6 +481,22 @@ private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: Sessi
     }
     Button(onClick = { viewModel.savePeriods(column, weekStart, defaultPeriod) }, enabled = !session.busy) {
         Text("Save periods")
+    }
+    HorizontalDivider()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Trend lines on the KPI widget", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (cfg.periodsEnabled) "A line of the last ${Dax.TREND_WEEKS} weeks under each KPI that uses periods."
+                else "Needs the period column above.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Switch(
+            checked = cfg.showTrends,
+            onCheckedChange = viewModel::setShowTrends,
+            enabled = !session.busy && cfg.periodsEnabled,
+        )
     }
 }
 

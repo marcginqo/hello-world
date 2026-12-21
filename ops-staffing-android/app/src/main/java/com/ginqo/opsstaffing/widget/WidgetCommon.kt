@@ -5,11 +5,24 @@ import android.content.ComponentName
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.background
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.ColumnScope
+import androidx.glance.layout.ContentScale
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.unit.ColorProvider
+import com.ginqo.opsstaffing.ui.MainActivity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
@@ -31,9 +44,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.ColorFilter
 import com.ginqo.opsstaffing.R
 import com.ginqo.opsstaffing.data.AsOf
-import com.ginqo.opsstaffing.data.Period
-import androidx.glance.action.actionParametersOf
-import androidx.glance.layout.padding
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.work.RefreshWorker
 
@@ -63,57 +73,129 @@ class RefreshAction : ActionCallback {
     }
 }
 
-/** The title row: title on the left, "updated 09:41" and a refresh button on the right. */
+/** The widgets' look: a dark navy card with white text, and one accent colour per KPI. */
+internal object WidgetStyle {
+    val textPrimary = ColorProvider(Color(0xFFFFFFFF))
+    val textSecondary = ColorProvider(Color(0xFFB4C2D9))
+    /** Thin lines between header, KPIs and footer. */
+    val divider = ColorProvider(Color(0x33FFFFFF))
+    val error = ColorProvider(Color(0xFFFF9C8F))
+    /** Period buttons (backgrounds: drawable/pill_selected and pill_unselected): light blue with navy text, or a light grey tint. */
+    val onPillSelected = ColorProvider(Color(0xFF0B1E3A))
+    val onPillUnselected = ColorProvider(Color(0xFFC9D3E3))
+
+    /**
+     * KPI accents, in fixed order (KPI 1 is always mint, KPI 2 sky blue, ...): the value and its trend line.
+     * All clear 3:1 contrast on the navy card.
+     */
+    val accents = listOf(0xFF4FD1B5, 0xFF6CB4FF, 0xFFF2B84B, 0xFFF28DB2).map { it.toInt() }
+    fun accent(index: Int): Int = accents[index % accents.size]
+}
+
+/** The rounded navy card every widget sits on. Tapping an empty part opens the app. */
 @Composable
-internal fun WidgetHeader(title: String, updatedAt: Long, cyclePeriod: Period? = null) {
+internal fun WidgetCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .appWidgetBackground()
+            .cornerRadius(24.dp)
+            .background(ImageProvider(R.drawable.widget_background), contentScale = ContentScale.FillBounds)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .clickable(actionStartActivity<MainActivity>()),
+        content = content,
+    )
+}
+
+/**
+ * The top row: the app mark and name, then the widget's title (e.g. the scope "EMS Operations"), and
+ * [trailing] content on the right. The app name is left out when the widget is narrow.
+ */
+@Composable
+internal fun WidgetHeader(
+    title: String,
+    showLogo: Boolean = true,
+    showAppName: Boolean = LocalSize.current.width >= 230.dp,
+    trailing: @Composable () -> Unit = {},
+) {
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (showLogo) {
+            Image(
+                provider = ImageProvider(R.drawable.ic_widget_logo),
+                contentDescription = null,
+                modifier = GlanceModifier.size(18.dp),
+            )
+            Spacer(GlanceModifier.width(6.dp))
+        }
+        if (showAppName) {
+            Text(
+                text = "OPS Staffing",
+                maxLines = 1,
+                style = TextStyle(color = WidgetStyle.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            )
+            Spacer(GlanceModifier.width(8.dp))
+            Box(GlanceModifier.width(1.dp).height(16.dp).background(WidgetStyle.divider)) {}
+            Spacer(GlanceModifier.width(8.dp))
+        }
         Text(
             text = title,
             maxLines = 1,
-            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            style = TextStyle(color = WidgetStyle.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium),
             modifier = GlanceModifier.defaultWeight(),
         )
-        if (cyclePeriod != null) {
-            // Compact widgets: shows the period, and a tap moves to the next one (WTD → MTD → QTD → YTD → WTD).
-            val next = Period.entries[(cyclePeriod.ordinal + 1) % Period.entries.size]
+        trailing()
+    }
+}
+
+/** "09:40" and the refresh button. */
+@Composable
+internal fun UpdatedAndRefresh(updatedAt: Long, showTime: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (showTime) {
             Text(
-                text = cyclePeriod.short + " ▸",
+                text = updatedLabel(LocalContext.current, updatedAt),
                 maxLines = 1,
-                style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                modifier = GlanceModifier.padding(horizontal = 4.dp)
-                    .clickable(actionRunCallback<SelectPeriodAction>(actionParametersOf(SelectPeriodAction.PeriodParam to next.name))),
+                style = TextStyle(color = WidgetStyle.textSecondary, fontSize = 12.sp),
             )
+            Spacer(GlanceModifier.width(6.dp))
         }
-        Text(
-            text = updatedLabel(LocalContext.current, updatedAt),
-            maxLines = 1,
-            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
-        )
-        Spacer(GlanceModifier.width(6.dp))
         Image(
             provider = ImageProvider(R.drawable.ic_refresh),
             contentDescription = "Refresh",
-            colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
+            colorFilter = ColorFilter.tint(WidgetStyle.textSecondary),
             modifier = GlanceModifier.size(20.dp).clickable(actionRunCallback<RefreshAction>()),
         )
     }
 }
 
-/** A small "As of Mon, May 18, 2026" line, shown when the data was computed for an as-of date. */
+/** A thin full-width line. */
 @Composable
-internal fun AsOfLine(asOfIso: String) {
-    if (asOfIso.isEmpty()) return
-    val size = LocalSize.current
-    // Leave the room to the numbers when the widget is very short.
-    if (size.height < 100.dp) return
-    // Narrow widgets get "As of May 18", wider ones "As of Mon, May 18, 2026".
-    val label = if (size.width < 200.dp) AsOf.shortLabel(asOfIso) else AsOf.label(asOfIso)
-    if (label.isEmpty()) return
-    Text(
-        text = "As of $label",
-        maxLines = 1,
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp),
-    )
+internal fun HorizontalLine() {
+    Box(GlanceModifier.fillMaxWidth().height(1.dp).background(WidgetStyle.divider)) {}
+}
+
+/** The bottom row under a thin line: [left] text (e.g. the period's dates), the update time and refresh on the right. */
+@Composable
+internal fun WidgetFooter(left: String, updatedAt: Long) {
+    Spacer(GlanceModifier.height(6.dp))
+    HorizontalLine()
+    Spacer(GlanceModifier.height(6.dp))
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = left,
+            maxLines = 1,
+            style = TextStyle(color = WidgetStyle.textSecondary, fontSize = 12.sp),
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        UpdatedAndRefresh(updatedAt)
+    }
+}
+
+/** "As of Mon, May 18, 2026", or "As of May 18" on a narrow widget; empty when no as-of date was applied. */
+internal fun asOfText(asOfIso: String, narrow: Boolean): String {
+    if (asOfIso.isEmpty()) return ""
+    val label = if (narrow) AsOf.shortLabel(asOfIso) else AsOf.label(asOfIso)
+    return if (label.isEmpty()) "" else "As of $label"
 }
 
 /**

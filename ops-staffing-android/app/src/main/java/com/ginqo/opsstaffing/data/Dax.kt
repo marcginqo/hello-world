@@ -73,13 +73,16 @@ object Dax {
      *  3. the as-of date on the as-of column,
      *  4. the scope filter (e.g. 'Scope'[Name] = "EMS Operations").
      */
-    fun kpiExpression(expression: String, ctx: DaxContext, period: Period?): String {
+    fun kpiExpression(expression: String, ctx: DaxContext, period: Period?): String =
+        rangeExpression(expression, ctx, period?.let { Periods.start(it, ctx.periodEnd, ctx.weekStart) to ctx.periodEnd })
+
+    /** Like [kpiExpression], for any date range on the period column (first and last day, both included), or none. */
+    fun rangeExpression(expression: String, ctx: DaxContext, range: Pair<LocalDate, LocalDate>?): String {
         var expr = substituteAsOf(expression.trim(), ctx.asOf)
-        if (period != null && ctx.periodsEnabled) {
+        if (range != null && ctx.periodsEnabled) {
             val col = ctx.periodColumn.trim()
-            val start = Periods.start(period, ctx.periodEnd, ctx.weekStart)
             // "< the next day" rather than "<= the end day", so a date-and-time column keeps the whole last day.
-            expr = "CALCULATE(\n$expr\n, $col >= ${dateLiteral(start)} && $col < ${dateLiteral(ctx.periodEnd.plusDays(1))})"
+            expr = "CALCULATE(\n$expr\n, $col >= ${dateLiteral(range.first)} && $col < ${dateLiteral(range.second.plusDays(1))})"
         }
         if (ctx.asOf != null && ctx.asOfColumn.isNotBlank()) {
             expr = "CALCULATE(\n$expr\n, TREATAS({${dateLiteral(ctx.asOf)}}, ${ctx.asOfColumn.trim()}))"
@@ -88,6 +91,81 @@ object Dax {
             expr = "CALCULATE(\n$expr\n, TREATAS({${ctx.scopeValues.joinToString(", ")}}, ${ctx.scopeColumn.trim()}))"
         }
         return expr
+    }
+
+    /** How many weeks a trend line covers. */
+    const val TREND_WEEKS = 8
+
+    /**
+     * The weeks of a trend line, oldest first: the last [TREND_WEEKS] complete weeks (by [DaxContext.weekStart])
+     * before the as-of date's week. The current, unfinished week is left out: for totals such as hours or cost
+     * it would always look like a sharp drop at the end of the line.
+     */
+    fun trendWeeks(ctx: DaxContext, weeks: Int = TREND_WEEKS): List<Pair<LocalDate, LocalDate>> {
+        val currentWeekStart = Periods.start(Period.WTD, ctx.periodEnd, ctx.weekStart)
+        return (weeks downTo 1).map { back ->
+            val start = currentWeekStart.minusWeeks(back.toLong())
+            start to start.plusDays(6)
+        }
+    }
+
+    /** The ROW() column name for week [week] of KPI [index]'s trend: "t0_7". */
+    fun trendColumn(index: Int, week: Int) = "t${index}_$week"
+
+    /** True when KPI [kpi] gets a trend line: trends need the period column, and KPIs that use periods. */
+    fun hasTrend(kpi: KpiDef, ctx: DaxContext) = ctx.periodsEnabled && kpi.periodsApply
+
+    /**
+     * One query for the trend lines of every KPI that uses periods: the KPI's unformatted value for each week
+     * of [trendWeeks], with the as-of date and scope applied like the KPI itself. Null when no KPI has a trend.
+     */
+    fun trendQuery(
+        kpis: List<KpiDef>, ctx: DaxContext, weeks: Int = TREND_WEEKS, include: (Int) -> Boolean = { true },
+    ): String? {
+        val ranges = trendWeeks(ctx, weeks)
+        val args = kpis.flatMapIndexed { i, k ->
+            // [include] leaves out KPIs whose expression already failed: one bad expression would fail the whole query.
+            if (!hasTrend(k, ctx) || !include(i)) emptyList()
+            else ranges.mapIndexed { w, r -> "\"${trendColumn(i, w)}\", (\n${rangeExpression(unformatted(k.expression), ctx, r)}\n)" }
+        }
+        return if (args.isEmpty()) null else "EVALUATE ROW(" + args.joinToString(", ") + ")"
+    }
+
+    /**
+     * FORMAT(<expr>, "...") → <expr>, so a trend gets numbers rather than text formatted in the model's culture.
+     * The first argument may be any expression: nested parentheses, strings, 'table' names and [column] names are
+     * skipped when looking for the comma between the arguments. Other expressions are kept as they are.
+     */
+    fun unformatted(expression: String): String {
+        val text = expression.trim()
+        val open = Regex("""^FORMAT\s*\(""", RegexOption.IGNORE_CASE).find(text) ?: return expression
+        var depth = 0
+        var firstArgEnd = -1
+        var i = open.range.last + 1
+        while (i < text.length) {
+            when (val c = text[i]) {
+                '"', '\'' -> { // string or quoted table name; a doubled quote is an escaped quote
+                    i++
+                    while (i < text.length && !(text[i] == c && text.getOrNull(i + 1) != c)) i += if (text[i] == c) 2 else 1
+                }
+                '[' -> { // column or measure name; ]] is an escaped ]
+                    i++
+                    while (i < text.length && !(text[i] == ']' && text.getOrNull(i + 1) != ']')) i += if (text[i] == ']') 2 else 1
+                }
+                '(' -> depth++
+                ')' -> {
+                    if (depth == 0) {
+                        // The FORMAT call must be the whole expression, and must have had its second argument.
+                        return if (i == text.length - 1 && firstArgEnd > 0) text.substring(open.range.last + 1, firstArgEnd).trim()
+                        else expression
+                    }
+                    depth--
+                }
+                ',' -> if (depth == 0 && firstArgEnd < 0) firstArgEnd = i
+            }
+            i++
+        }
+        return expression
     }
 
     /** A DAX literal for a value returned by a query: a quoted string, a number, or TRUE()/FALSE(). */

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widgets' dark navy card: lighter at the top left, darker at the bottom right. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:endColor="#0A1C38"
+        android:startColor="#16396A"
+        android:type="linear" />
+    <corners android:radius="24dp" />
+</shape>

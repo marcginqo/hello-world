@@ -1,6 +1,7 @@
 package com.ginqo.opsstaffing.work
 
 import android.content.Context
+import android.util.Log
 import com.ginqo.opsstaffing.auth.AuthManager
 import com.ginqo.opsstaffing.auth.TokenResult
 import com.ginqo.opsstaffing.data.AppConfig
@@ -20,10 +21,13 @@ import com.ginqo.opsstaffing.data.TableData
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.data.WidgetSnapshot.Status
 import com.ginqo.opsstaffing.widget.updateAllWidgets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.time.LocalDate
+
+private const val TAG = "Refresher"
 
 /**
  * Fetches fresh numbers and saves them for the widgets. The background worker and the app's
@@ -185,7 +189,9 @@ class Refresher(
 
     private suspend fun fetchAll(token: String, config: AppConfig, modelId: String, ctx: DaxContext): Fetched {
         val asOf = ctx.asOf
-        val kpi = if (config.kpis.isEmpty()) null else runCatching { fetchKpis(token, config, modelId, ctx) }
+        val kpi = if (config.kpis.isEmpty()) null else runCatching {
+            fetchKpis(token, config, modelId, ctx).let { if (config.trendsEnabled) withTrends(token, config, modelId, ctx, it) else it }
+        }
         val table = if (config.tableQuery.isBlank()) null else runCatching {
             powerBi.executeQuery(token, config.workspaceId, modelId, Dax.substituteAsOf(config.tableQuery, asOf))
                 .toTableData(config.tableMaxRows, TableData.MAX_WIDGET_COLUMNS)
@@ -217,6 +223,29 @@ class Refresher(
             return KpiFetch(values, errors.joinToString("\n").ifEmpty { null })
         }
         return KpiFetch(config.kpis.mapIndexed { i, kpi -> kpiValue(table, i, kpi, ctx, config.defaultPeriod) }, null)
+    }
+
+    /**
+     * Adds the weekly trend lines, from a separate query. They're decoration: if that query fails, the KPIs are
+     * still shown, without lines. Errors that affect every query (offline, auth, throttling) surface through the
+     * KPI query itself.
+     */
+    private suspend fun withTrends(token: String, config: AppConfig, modelId: String, ctx: DaxContext, fetch: KpiFetch): KpiFetch {
+        val query = Dax.trendQuery(config.kpis, ctx) { i -> fetch.values.getOrNull(i)?.display != "⚠" } ?: return fetch
+        val table = try {
+            powerBi.executeQuery(token, config.workspaceId, modelId, query)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Trend query failed; showing KPIs without trend lines", e)
+            return fetch
+        }
+        val values = fetch.values.mapIndexed { i, v ->
+            val kpi = config.kpis.getOrNull(i)
+            if (kpi == null || !Dax.hasTrend(kpi, ctx) || v.display == "⚠") v
+            else v.copy(trend = (0 until Dax.TREND_WEEKS).map { w -> QueryResults.number(table.cell(0, Dax.trendColumn(i, w))) })
+        }
+        return KpiFetch(values, fetch.error)
     }
 
     /** Reads KPI [index] from a ROW() result: one value, or one per period. */

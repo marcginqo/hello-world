@@ -117,6 +117,44 @@ object QueryResults {
         return value.content
     }
 
+    /**
+     * A cell as a number for a trend line, or null for blanks and non-numbers. Text such as "4.2%" or "$1,210"
+     * (from a FORMAT the app couldn't strip) is read leniently: only the shape of the line matters, not the unit.
+     */
+    fun number(value: JsonElement?): Double? {
+        val p = value as? JsonPrimitive ?: return null
+        if (p is JsonNull) return null
+        val d = if (p.isString) parseFormatted(p.content) else if (p.booleanOrNull != null) null else p.doubleOrNull
+        return d?.takeIf { it.isFinite() }
+    }
+
+    /**
+     * Reads a formatted number in any common culture: "1,234.5", "1.234,5", "4,2 %", "(1,234)", "−3".
+     * With both separators, the last one is the decimal separator; a lone separator followed by exactly
+     * three digits (or repeated) is a thousands separator.
+     */
+    internal fun parseFormatted(raw: String): Double? {
+        val t = raw.trim().replace('\u2212', '-')
+        val negative = t.startsWith("-") || (t.startsWith("(") && t.endsWith(")")) || t.endsWith("-")
+        var digits = t.filter { it.isDigit() || it == '.' || it == ',' }
+        if (digits.none { it.isDigit() }) return null
+        val lastDot = digits.lastIndexOf('.')
+        val lastComma = digits.lastIndexOf(',')
+        val decimal: Char? = when {
+            lastDot >= 0 && lastComma >= 0 -> if (lastDot > lastComma) '.' else ','
+            lastDot < 0 && lastComma < 0 -> null
+            else -> {
+                val sep = if (lastDot >= 0) '.' else ','
+                val idx = maxOf(lastDot, lastComma)
+                val repeated = digits.count { it == sep } > 1
+                if (repeated || digits.length - idx - 1 == 3) null else sep
+            }
+        }
+        digits = digits.filter { it.isDigit() || it == decimal }.replace(decimal ?: ' ', '.')
+        val value = digits.toDoubleOrNull() ?: return null
+        return if (negative) -value else value
+    }
+
     /** Reads INFO.VIEW.MEASURES() output. Column names are matched by their short name, so the table prefix doesn't matter. */
     fun measures(table: QueryTable): List<MeasureInfo> = table.rows.mapNotNull { r ->
         fun col(name: String) = r.entries.firstOrNull { QueryTable.shortName(it.key).equals(name, ignoreCase = true) }
