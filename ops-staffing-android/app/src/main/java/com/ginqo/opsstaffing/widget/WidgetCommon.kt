@@ -31,6 +31,9 @@ import androidx.glance.text.TextStyle
 import androidx.glance.ColorFilter
 import com.ginqo.opsstaffing.R
 import com.ginqo.opsstaffing.data.AsOf
+import com.ginqo.opsstaffing.data.Period
+import androidx.glance.action.actionParametersOf
+import androidx.glance.layout.padding
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.work.RefreshWorker
 
@@ -62,7 +65,7 @@ class RefreshAction : ActionCallback {
 
 /** The title row: title on the left, "updated 09:41" and a refresh button on the right. */
 @Composable
-internal fun WidgetHeader(title: String, updatedAt: Long) {
+internal fun WidgetHeader(title: String, updatedAt: Long, cyclePeriod: Period? = null) {
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
@@ -70,6 +73,17 @@ internal fun WidgetHeader(title: String, updatedAt: Long) {
             style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium),
             modifier = GlanceModifier.defaultWeight(),
         )
+        if (cyclePeriod != null) {
+            // Compact widgets: shows the period, and a tap moves to the next one (WTD → MTD → QTD → YTD → WTD).
+            val next = Period.entries[(cyclePeriod.ordinal + 1) % Period.entries.size]
+            Text(
+                text = cyclePeriod.short + " ▸",
+                maxLines = 1,
+                style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                modifier = GlanceModifier.padding(horizontal = 4.dp)
+                    .clickable(actionRunCallback<SelectPeriodAction>(actionParametersOf(SelectPeriodAction.PeriodParam to next.name))),
+            )
+        }
         Text(
             text = updatedLabel(LocalContext.current, updatedAt),
             maxLines = 1,

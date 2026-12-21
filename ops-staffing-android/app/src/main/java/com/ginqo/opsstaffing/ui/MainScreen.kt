@@ -52,6 +52,9 @@ import com.ginqo.opsstaffing.data.AppConfig
 import com.ginqo.opsstaffing.data.AsOf
 import com.ginqo.opsstaffing.data.AsOfMode
 import com.ginqo.opsstaffing.data.Dax
+import com.ginqo.opsstaffing.data.DaxContext
+import com.ginqo.opsstaffing.data.Period
+import com.ginqo.opsstaffing.data.Periods
 import com.ginqo.opsstaffing.data.TableData
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 
@@ -84,6 +87,7 @@ fun MainScreen(viewModel: MainViewModel, onSignIn: () -> Unit) {
             item { AccountCard(viewModel, cfg, session, onSignIn) }
             item { ModelCard(viewModel, cfg, session) }
             item { AsOfCard(viewModel, cfg, session) }
+            item { PeriodsCard(viewModel, cfg, session) }
             item { KpiCard(viewModel, cfg, session) }
             item { TableCard(viewModel, cfg, session) }
             item { RefreshCard(viewModel, cfg, snapshot, session) }
@@ -256,11 +260,12 @@ private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionS
                 Text("Every KPI is calculated with this column set to the as-of date. The table query isn't filtered by it: type ${Dax.AS_OF_PLACEHOLDER} in the query (or in a KPI expression) wherever the date should go.")
             },
         )
-        OutlinedButton(onClick = viewModel::loadDateColumns, enabled = !session.busy && cfg.workspaceId.isNotBlank()) {
+        OutlinedButton(onClick = { viewModel.loadDateColumns(DateColumnTarget.AS_OF) }, enabled = !session.busy && cfg.workspaceId.isNotBlank()) {
             Text("Find date columns in model")
         }
-        session.dateColumnsError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (session.dateColumns.isNotEmpty()) {
+        val mine = session.dateColumnsFor == DateColumnTarget.AS_OF
+        if (mine) session.dateColumnsError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (mine && session.dateColumns.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 session.dateColumns.forEach { c ->
                     FilterChip(
@@ -303,14 +308,95 @@ private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionS
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
+private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("4. Periods (WTD · MTD · QTD · YTD)") {
+    var column by rememberSaveable(cfg.periodColumn) { mutableStateOf(cfg.periodColumn) }
+    var weekStart by rememberSaveable(cfg.weekStart) { mutableStateOf(cfg.weekStart) }
+    var defaultPeriod by rememberSaveable(cfg.defaultPeriod) { mutableStateOf(cfg.defaultPeriod) }
+
+    Text(
+        "With a date column set, the KPI widget gets WTD · MTD · QTD · YTD buttons. Each period runs from its first day to the " +
+            "as-of date (or today when the as-of date is off). The year runs January–December. Use plain measures " +
+            "(e.g. a SUM), not measures that already calculate their own YTD.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedTextField(
+        column, { column = it },
+        label = { Text("Date column for periods, e.g. 'Date'[Date] (empty = off)") },
+        singleLine = true, modifier = Modifier.fillMaxWidth(),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+    )
+    OutlinedButton(onClick = { viewModel.loadDateColumns(DateColumnTarget.PERIODS) }, enabled = !session.busy && cfg.workspaceId.isNotBlank()) {
+        Text("Find date columns in model")
+    }
+    val mine = session.dateColumnsFor == DateColumnTarget.PERIODS
+    if (mine) session.dateColumnsError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    if (Dax.sameColumn(column, cfg.asOfColumn) && cfg.asOfMode != AsOfMode.OFF) {
+        Text(
+            "This is also the as-of date column. Inside each period this column holds the whole period, not the single as-of date, " +
+                "so measures that read the as-of date from it (e.g. with SELECTEDVALUE) will come out blank. Use the date table here " +
+                "and a separate reference-date column for the as-of date.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (mine && session.dateColumns.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            session.dateColumns.forEach { c ->
+                FilterChip(selected = column.trim() == c.reference, onClick = { column = c.reference }, label = { Text(c.reference) })
+            }
+        }
+    }
+    Text("Week starts on", style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("MONDAY" to "Monday", "SUNDAY" to "Sunday").forEach { (v, label) ->
+            FilterChip(selected = weekStart == v, onClick = { weekStart = v }, label = { Text(label) })
+        }
+    }
+    Text("New widgets start on", style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Period.entries.forEach { p ->
+            FilterChip(selected = defaultPeriod == p, onClick = { defaultPeriod = p }, label = { Text(p.short) })
+        }
+    }
+    if (column.isNotBlank()) {
+        val ctx = DaxContext.from(cfg.copy(weekStart = weekStart))
+        Text("Today the periods are:", style = MaterialTheme.typography.labelMedium)
+        Period.entries.forEach { p ->
+            val start = Periods.start(p, ctx.periodEnd, ctx.weekStart)
+            Text(
+                "${p.short}: ${AsOf.label(start)} – ${AsOf.label(ctx.periodEnd)}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    Button(onClick = { viewModel.savePeriods(column, weekStart, defaultPeriod) }, enabled = !session.busy) {
+        Text("Save periods")
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
 private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) =
-    Section("4. KPI widget (up to ${AppConfig.MAX_KPIS})") {
+    Section("5. KPI widget (up to ${AppConfig.MAX_KPIS})") {
         if (cfg.kpis.isEmpty()) Text("No KPIs yet. Pick measures below, or type a DAX expression.")
         cfg.kpis.forEach { k ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(k.label, style = MaterialTheme.typography.bodyLarge)
                     Text(k.expression, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    if (cfg.periodsEnabled) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Switch(
+                                checked = k.periodsApply,
+                                onCheckedChange = { viewModel.setKpiUsesPeriods(k, it) },
+                                enabled = !session.busy,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (k.periodsApply) "WTD/MTD/QTD/YTD" else "Point in time (no period)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
                 TextButton(onClick = { viewModel.removeKpi(k) }, enabled = !session.busy) { Text("Remove") }
             }
@@ -349,7 +435,7 @@ private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionSt
     }
 
 @Composable
-private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("5. Table widget") {
+private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("6. Table widget") {
     var title by rememberSaveable(cfg.tableTitle) { mutableStateOf(cfg.tableTitle) }
     var query by rememberSaveable(cfg.tableQuery) { mutableStateOf(cfg.tableQuery) }
     var rows by rememberSaveable(cfg.tableMaxRows) { mutableStateOf(cfg.tableMaxRows.toString()) }
@@ -405,7 +491,7 @@ private fun PreviewTable(t: TableData) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("6. Refresh") {
+private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("7. Refresh") {
     Text("Background refresh every:", style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AppConfig.REFRESH_CHOICES.forEach { m ->

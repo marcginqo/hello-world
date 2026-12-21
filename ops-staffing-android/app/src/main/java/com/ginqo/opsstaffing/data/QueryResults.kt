@@ -149,7 +149,10 @@ object QueryResults {
             ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }
         val t = col("Table Name") ?: return@mapNotNull null
         val c = col("Column Name") ?: return@mapNotNull null
-        if (!c.contains("date", ignoreCase = true) || c.startsWith("RowNumber")) null else DateColumn(t, c)
+        // Name-based guess: skip surrogate keys such as DateKey or DateID, which hold numbers, not dates.
+        val lower = c.lowercase()
+        if (!lower.contains("date") || c.startsWith("RowNumber") || lower.endsWith("key") || lower.endsWith("id")) null
+        else DateColumn(t, c)
     }.distinct().sortedWith(compareBy({ it.table.lowercase() }, { it.column.lowercase() }))
 
     /** Reads the `value` array of a GET datasets response. */

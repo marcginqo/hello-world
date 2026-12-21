@@ -7,7 +7,14 @@ import kotlinx.serialization.Serializable
 data class KpiDef(
     val label: String,
     val expression: String,
-)
+    /**
+     * Whether the WTD/MTD/QTD/YTD switch applies. Null means "not chosen": then periods apply unless the expression
+     * uses @AsOfDate, because such an expression already sets its own date window and would ignore the period range.
+     */
+    val usePeriods: Boolean? = null,
+) {
+    val periodsApply: Boolean get() = usePeriods ?: !Dax.containsAsOf(expression)
+}
 
 /** Settings the user can change in the app. They're stored as JSON in DataStore. */
 @Serializable
@@ -37,11 +44,21 @@ data class AppConfig(
      * When set, every KPI is evaluated with that column filtered to the as-of date.
      */
     val asOfColumn: String = "",
+    /** The date column the to-date periods filter, usually the date table's date, e.g. 'Date'[Date]. Empty turns periods off. */
+    val periodColumn: String = "",
+    /** The first day of the week for WTD: MONDAY or SUNDAY. */
+    val weekStart: String = "MONDAY",
+    /** The period a newly placed KPI widget shows. */
+    val defaultPeriod: Period = Period.YTD,
 ) {
+    val periodsEnabled: Boolean get() = periodColumn.isNotBlank()
+
     val hasWidgetContent: Boolean get() = kpis.isNotEmpty() || tableQuery.isNotBlank()
 
     /** The settings that change query results without changing the KPI list or the table query. */
-    val asOfSettings: List<Any> get() = listOf(asOfMode, asOfMonthsBack, asOfFixedDate.trim(), asOfColumn.trim())
+    val asOfSettings: List<Any> get() = listOf(
+        asOfMode, asOfMonthsBack, asOfFixedDate.trim(), asOfColumn.trim(), periodColumn.trim(), weekStart,
+    )
 
     companion object {
         const val MAX_KPIS = 4
@@ -50,7 +67,15 @@ data class AppConfig(
 }
 
 @Serializable
-data class KpiValue(val label: String, val display: String)
+data class KpiValue(
+    val label: String,
+    /** The value without a period switch, or for the default period. */
+    val display: String,
+    /** The value for each to-date period. Empty when periods are off or don't apply to this KPI. */
+    val periods: Map<Period, String> = emptyMap(),
+) {
+    fun valueFor(period: Period): String = periods[period] ?: display
+}
 
 @Serializable
 data class TableData(
@@ -77,6 +102,9 @@ data class WidgetSnapshot(
     val kpisUpdatedAt: Long = 0L,
     /** The as-of date (ISO) [kpis] were computed for, or empty if none was passed. */
     val kpiAsOf: String = "",
+    /** The day the to-date periods ended on (ISO), with each period's first day. Empty when periods are off. */
+    val kpiPeriodEnd: String = "",
+    val kpiPeriodStarts: Map<Period, String> = emptyMap(),
     val table: TableData? = null,
     /** The DAX query [table] came from. */
     val tableSource: String = "",

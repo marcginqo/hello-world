@@ -85,8 +85,18 @@ Needs JDK 17 or newer and Android SDK platform 37.2. Android Studio installs the
        `CALCULATE([Headcount], 'Date'[Date] <= @AsOfDate)`. When the as-of date is off, `@AsOfDate` becomes `TODAY()`.
    * The widgets show the date they were calculated for ("As of Mon, May 18, 2026").
    * If your measures use `TODAY()` internally, neither option can change that. The model needs to read the date from a column or parameter instead.
-7. Long-press the home screen, choose **Widgets → OPS Staffing**, and place either widget.
-8. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app. The time in the corner is when that widget's data was last fetched.
+7. **Periods (WTD · MTD · QTD · YTD)** (optional): pick the date column of your date table, e.g. `'Date'[Date]`.
+   The KPI widget then shows **WTD · MTD · QTD · YTD** buttons. Tap one to switch, instantly and offline, because every period is fetched in the same query.
+   * Each period runs from its first day to the as-of date (or today when the as-of date is off). The year runs January–December, and weeks start on Monday (or Sunday).
+     On May 18, 2026: WTD May 18–18, MTD May 1–18, QTD Apr 1–May 18, YTD Jan 1–May 18.
+   * Each KPI becomes `CALCULATE(<KPI>, 'Date'[Date] >= <start> && 'Date'[Date] < <day after end>)`, inside the as-of date filter. This also covers the whole last day on a date-and-time column.
+   * Use the date table's date column here, not the as-of (reference date) column. The app warns if they're the same.
+   * Use plain measures (e.g. a SUM). A measure that already calculates its own YTD ignores the range.
+   * Turn periods off for a single KPI (e.g. headcount, a point-in-time value) with its switch in the KPI list. KPIs that use `@AsOfDate` start with periods off, because they set their own date window.
+   * On a widget only one row high, the header shows the period. Tap it to cycle WTD → MTD → QTD → YTD.
+   * Each widget remembers its own period. *New widgets start on* sets the period a new widget starts with.
+8. Long-press the home screen, choose **Widgets → OPS Staffing**, and place either widget.
+9. The ↻ button on a widget refreshes it straight away. Tapping a widget opens the app. The time in the corner is when that widget's data was last fetched.
 
 ## Troubleshooting
 | Message | Fix |

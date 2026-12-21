@@ -4,8 +4,11 @@ import android.content.Context
 import com.ginqo.opsstaffing.auth.AuthManager
 import com.ginqo.opsstaffing.auth.TokenResult
 import com.ginqo.opsstaffing.data.AppConfig
-import com.ginqo.opsstaffing.data.AsOf
 import com.ginqo.opsstaffing.data.AsOfMode
+import com.ginqo.opsstaffing.data.DaxContext
+import com.ginqo.opsstaffing.data.KpiDef
+import com.ginqo.opsstaffing.data.Period
+import com.ginqo.opsstaffing.data.Periods
 import com.ginqo.opsstaffing.data.Dax
 import com.ginqo.opsstaffing.data.KpiValue
 import com.ginqo.opsstaffing.data.PowerBiClient
@@ -80,7 +83,8 @@ class Refresher(
         }
 
         // Worked out at each refresh, so a rolling as-of date moves forward by itself every day.
-        val asOf = AsOf.resolve(config, LocalDate.now())
+        val ctx = DaxContext.from(config, LocalDate.now())
+        val asOf = ctx.asOf
         if (config.asOfMode == AsOfMode.FIXED && asOf == null) {
             repository.updateSnapshot { it.copy(status = Status.ERROR, statusMessage = "The fixed as-of date isn't valid") }
             return Result(Outcome.FAILED, "The fixed as-of date isn't valid. Use YYYY-MM-DD.")
@@ -88,13 +92,13 @@ class Refresher(
 
         return try {
             var modelId = resolveModelId(token, config)
-            var fetched = fetchAll(token, config, modelId, asOf)
+            var fetched = fetchAll(token, config, modelId, ctx)
             // A 404 on a looked-up ID usually means the model was republished under the same name with a new ID.
             if (fetched.errors.any { it is PowerBiQueryException && it.httpCode == 404 } && config.modelName.isNotBlank()) {
                 val freshId = resolveModelId(token, config.copy(semanticModelId = ""))
                 if (freshId != modelId) {
                     modelId = freshId
-                    fetched = fetchAll(token, config, modelId, asOf)
+                    fetched = fetchAll(token, config, modelId, ctx)
                 }
             }
 
@@ -112,19 +116,31 @@ class Refresher(
                 (config.asOfColumn.isNotBlank() || config.kpis.any { Dax.containsAsOf(it.expression) })
             ) asOf.toString() else ""
             val tableAsOfIso = if (asOf != null && Dax.containsAsOf(config.tableQuery)) asOf.toString() else ""
+            val periodsUsed = ctx.periodsEnabled && config.kpis.any { it.periodsApply }
+            val periodEndIso = if (periodsUsed) ctx.periodEnd.toString() else ""
+            val periodStarts = if (periodsUsed) {
+                Period.entries.associateWith { Periods.start(it, ctx.periodEnd, ctx.weekStart).toString() }
+            } else emptyMap()
             val time = now()
 
             repository.updateSnapshot { old ->
                 var s = old
                 if (kpisCurrent) s = when {
-                    config.kpis.isEmpty() -> s.copy(kpis = emptyList(), kpiSource = emptyList(), kpiError = null, kpiAsOf = "")
+                    config.kpis.isEmpty() -> s.copy(
+                        kpis = emptyList(), kpiSource = emptyList(), kpiError = null, kpiAsOf = "",
+                        kpiPeriodEnd = "", kpiPeriodStarts = emptyMap(),
+                    )
                     fetched.kpis != null -> s.copy(
                         kpis = fetched.kpis.values, kpiSource = config.kpis,
                         kpiError = fetched.kpis.error, kpisUpdatedAt = time, kpiAsOf = kpiAsOfIso,
+                        kpiPeriodEnd = periodEndIso, kpiPeriodStarts = periodStarts,
                     )
                     // Keep old values (with their own as-of date) only when they came from the same KPI list.
                     old.kpiSource == config.kpis -> s.copy(kpiError = fetched.kpiError?.let(::friendly))
-                    else -> s.copy(kpis = emptyList(), kpiAsOf = "", kpiError = fetched.kpiError?.let(::friendly))
+                    else -> s.copy(
+                        kpis = emptyList(), kpiAsOf = "", kpiPeriodEnd = "", kpiPeriodStarts = emptyMap(),
+                        kpiError = fetched.kpiError?.let(::friendly),
+                    )
                 }
                 if (tableCurrent) s = when {
                     config.tableQuery.isBlank() -> s.copy(table = null, tableSource = "", tableError = null, tableAsOf = "")
@@ -167,8 +183,9 @@ class Refresher(
         val anySuccess = kpis != null || table != null
     }
 
-    private suspend fun fetchAll(token: String, config: AppConfig, modelId: String, asOf: LocalDate?): Fetched {
-        val kpi = if (config.kpis.isEmpty()) null else runCatching { fetchKpis(token, config, modelId, asOf) }
+    private suspend fun fetchAll(token: String, config: AppConfig, modelId: String, ctx: DaxContext): Fetched {
+        val asOf = ctx.asOf
+        val kpi = if (config.kpis.isEmpty()) null else runCatching { fetchKpis(token, config, modelId, ctx) }
         val table = if (config.tableQuery.isBlank()) null else runCatching {
             powerBi.executeQuery(token, config.workspaceId, modelId, Dax.substituteAsOf(config.tableQuery, asOf))
                 .toTableData(config.tableMaxRows, TableData.MAX_WIDGET_COLUMNS)
@@ -181,18 +198,16 @@ class Refresher(
      * so one bad expression shows ⚠ instead of blanking the rest. Errors that affect every query
      * (auth, throttling, outages) are rethrown, never turned into ⚠.
      */
-    private suspend fun fetchKpis(token: String, config: AppConfig, modelId: String, asOf: LocalDate?): KpiFetch {
+    private suspend fun fetchKpis(token: String, config: AppConfig, modelId: String, ctx: DaxContext): KpiFetch {
         val table = try {
-            powerBi.executeQuery(token, config.workspaceId, modelId, Dax.kpiQuery(config.kpis, asOf, config.asOfColumn))
+            powerBi.executeQuery(token, config.workspaceId, modelId, Dax.kpiQuery(config.kpis, ctx))
         } catch (e: PowerBiQueryException) {
             if (!e.isQueryError || config.kpis.size == 1) throw e
             val errors = mutableListOf<String>()
             val values = config.kpis.map { kpi ->
                 try {
-                    val t = powerBi.executeQuery(
-                        token, config.workspaceId, modelId, Dax.singleKpiQuery(kpi, asOf, config.asOfColumn)
-                    )
-                    KpiValue(kpi.label, valueAt(t, 0))
+                    val t = powerBi.executeQuery(token, config.workspaceId, modelId, Dax.singleKpiQuery(kpi, ctx))
+                    kpiValue(t, 0, kpi, ctx, config.defaultPeriod)
                 } catch (single: PowerBiQueryException) {
                     if (!single.isQueryError) throw single
                     errors += "${kpi.label}: ${single.message?.lineSequence()?.firstOrNull()}"
@@ -201,11 +216,18 @@ class Refresher(
             }
             return KpiFetch(values, errors.joinToString("\n").ifEmpty { null })
         }
-        return KpiFetch(config.kpis.mapIndexed { i, kpi -> KpiValue(kpi.label, valueAt(table, i)) }, null)
+        return KpiFetch(config.kpis.mapIndexed { i, kpi -> kpiValue(table, i, kpi, ctx, config.defaultPeriod) }, null)
     }
 
-    private fun valueAt(table: QueryTable, index: Int): String =
-        QueryResults.format(table.cell(0, Dax.kpiColumn(index)))
+    /** Reads KPI [index] from a ROW() result: one value, or one per period. */
+    private fun kpiValue(table: QueryTable, index: Int, kpi: KpiDef, ctx: DaxContext, defaultPeriod: Period): KpiValue {
+        val periods = Dax.kpiColumns(kpi, ctx)
+        // FORMAT() turns a blank into "", so show the same dash as for a real blank.
+        fun read(column: String) = QueryResults.format(table.cell(0, column)).ifEmpty { "–" }
+        if (periods == listOf(null)) return KpiValue(kpi.label, read(Dax.kpiColumn(index)))
+        val values = periods.filterNotNull().associateWith { p -> read(Dax.kpiColumn(index, p)) }
+        return KpiValue(kpi.label, values[defaultPeriod] ?: values.values.first(), values)
+    }
 
     /** Looks up the semantic model ID from its name once, then saves it. */
     suspend fun resolveModelId(token: String, config: AppConfig): String {

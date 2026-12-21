@@ -12,6 +12,7 @@ import com.ginqo.opsstaffing.data.DateColumn
 import com.ginqo.opsstaffing.data.Dax
 import com.ginqo.opsstaffing.data.KpiDef
 import com.ginqo.opsstaffing.data.MeasureInfo
+import com.ginqo.opsstaffing.data.Period
 import com.ginqo.opsstaffing.data.QueryResults
 import com.ginqo.opsstaffing.data.SemanticModel
 import com.ginqo.opsstaffing.data.TableData
@@ -43,7 +44,11 @@ data class SessionState(
     val previewError: String? = null,
     val dateColumns: List<DateColumn> = emptyList(),
     val dateColumnsError: String? = null,
+    /** Which settings card asked for the date columns, so only that card shows them. */
+    val dateColumnsFor: DateColumnTarget? = null,
 )
+
+enum class DateColumnTarget { AS_OF, PERIODS }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -224,11 +229,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             RefreshWorker.refreshNow(getApplication())
         }
         val label = AsOf.resolve(after)?.let { "As-of date: ${AsOf.label(it)}" } ?: "As-of date turned off"
-        _session.update { it.copy(message = label, dateColumns = emptyList()) }
+        _session.update { it.copy(message = label) }
+    }
+
+    /** Saves the to-date period settings (WTD/MTD/QTD/YTD) and refreshes when the results change. */
+    fun savePeriods(column: String, weekStart: String, defaultPeriod: Period) = launchBusy {
+        val before = repo.currentConfig()
+        val after = repo.updateConfig {
+            it.copy(periodColumn = column.trim(), weekStart = weekStart, defaultPeriod = defaultPeriod)
+        }
+        if (before.asOfSettings != after.asOfSettings) {
+            clearCachedData()
+            RefreshWorker.refreshNow(getApplication())
+        } else {
+            updateAllWidgets(getApplication())
+        }
+        _session.update {
+            it.copy(message = if (after.periodsEnabled) "Periods saved" else "Periods turned off")
+        }
+    }
+
+    /** Turns the period switch on or off for one KPI, e.g. off for a point-in-time headcount. */
+    fun setKpiUsesPeriods(kpi: KpiDef, use: Boolean) = launchBusy {
+        repo.updateConfig { c -> c.copy(kpis = c.kpis.map { if (it == kpi) it.copy(usePeriods = use) else it }) }
+        RefreshWorker.refreshNow(getApplication())
     }
 
     /** Finds the model's date columns, so the user can pick the one that carries the "current date". */
-    fun loadDateColumns() = launchBusy {
+    fun loadDateColumns(target: DateColumnTarget) = launchBusy {
+        _session.update { it.copy(dateColumns = emptyList(), dateColumnsError = null, dateColumnsFor = target) }
         val token = tokenOrMessage() ?: return@launchBusy
         val cfg = repo.currentConfig()
         val modelId = graph.refresher.resolveModelId(token, cfg)
@@ -242,12 +271,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 QueryResults.dateColumnsByName(graph.powerBi.executeQuery(token, cfg.workspaceId, modelId, Dax.LIST_COLUMNS))
             }.getOrElse { e2 ->
                 if (e2 is CancellationException) throw e2
-                _session.update { it.copy(dateColumns = emptyList(), dateColumnsError = "Couldn't list columns: ${e2.message}") }
+                _session.update { it.copy(dateColumns = emptyList(), dateColumnsFor = target, dateColumnsError = "Couldn't list columns: ${e2.message}") }
                 return@launchBusy
             }
         }
         _session.update {
-            it.copy(dateColumns = columns, dateColumnsError = if (columns.isEmpty()) "No date columns found." else null)
+            it.copy(
+                dateColumns = columns, dateColumnsFor = target,
+                dateColumnsError = if (columns.isEmpty()) "No date columns found." else null,
+            )
         }
     }
 
