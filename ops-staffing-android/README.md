@@ -61,6 +61,32 @@ Needs JDK 17 or newer and Android SDK platform 37.2. Android Studio installs the
 > Each APK is signed with a key, and Entra ID knows the app by that key's signature hash. If you install a build signed with a different key (for example after building it yourself), register that build's signature hash as well. The app shows the hash on its first screen.
 
 ## Using the app
+The app has five tabs at the bottom, in the same navy style as the widgets:
+
+| Tab | What's on it |
+| --- | --- |
+| **Overview** | Your KPIs, large: the first one in a big card, the others in tiles, each with its 8-week trend line, then the table. WTD/MTD/QTD/YTD buttons switch the period on this screen only (each widget keeps its own choice). Pull down, or tap ⟳, to refresh. Numbers older than the refresh interval reload when you open the app. |
+| **Connect** | Account (app registration and sign-in) and the semantic model. |
+| **Data** | Scope, as-of date and periods. |
+| **Widgets** | The KPIs (with their number format) and the table query. |
+| **Refresh** | How often the widgets update, and the result of the last refresh. |
+
+Settings changes reload the numbers straight away, so the Overview stays current even when no widget is on the home screen.
+
+### Number formats
+Each KPI has a **Format** menu under its name on the Widgets tab:
+
+| Format | 15,977.4 / 1,214,300 / 0.042 shows as |
+| --- | --- |
+| As in the model | The measure's own format string (the default) |
+| Whole number | 15,977 |
+| 1 decimal / 2 decimals | 15,977.4 / 15,977.40 |
+| Percent / Percent, 1 decimal | 4% / 4.2% (for a ratio such as 0.042) |
+| Short: K, M, B | 1.21M, 246.1K: up to two decimals |
+
+With any format other than *As in the model*, the app asks the model for the plain number (an outer `FORMAT(...)` is left out) and formats it in your phone's language. If the model still returns text, for example a measure that formats its own result, the text is shown as it is.
+
+### First-time setup
 1. **Account:** enter the **Application (client) ID** and **tenant** from step 1, then tap *Save app registration*.
 2. **Sign in with Microsoft.** Use the account that can open the workspace in Fabric.
 3. **Semantic model:** enter the workspace ID, then tap **Save & connect**. The app looks up *OPS Staffing Model* by name. *Browse models* lists every model in the workspace, or you can paste the model ID.
@@ -140,5 +166,8 @@ app/src/main/java/com/ginqo/opsstaffing/
   widget/KpiWidget.kt        KPI widget (Glance) and its size-dependent layout
   widget/Sparkline.kt        Draws a trend line into a bitmap (widgets can't draw shapes)
   widget/TableWidget.kt      Table widget (Glance)
-  ui/                        Settings screen (Compose)
+  data/KpiFormat.kt          Number formats for KPIs (whole, decimals, percent, K/M/B)
+  ui/OverviewScreen.kt       The Overview tab: KPIs, trend lines and table
+  ui/MainScreen.kt           Bottom tabs and the settings cards (Compose)
+  ui/Theme.kt                The navy colour scheme shared with the widgets
 ```

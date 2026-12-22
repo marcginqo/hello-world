@@ -11,6 +11,7 @@ import com.ginqo.opsstaffing.data.AsOfMode
 import com.ginqo.opsstaffing.data.DateColumn
 import com.ginqo.opsstaffing.data.Dax
 import com.ginqo.opsstaffing.data.KpiDef
+import com.ginqo.opsstaffing.data.KpiFormat
 import com.ginqo.opsstaffing.data.MeasureInfo
 import com.ginqo.opsstaffing.data.Period
 import com.ginqo.opsstaffing.data.QueryResults
@@ -91,7 +92,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val account = interactive()
         _session.update { it.copy(account = account.username, needsReauth = false, message = "Signed in as ${account.username}") }
         RefreshWorker.schedule(getApplication(), repo.currentConfig().refreshMinutes)
-        RefreshWorker.refreshNow(getApplication())
+        refreshAfterChange()
     }
 
     fun signOut() = launchBusy {
@@ -130,7 +131,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val token = tokenOrMessage() ?: return@launchBusy
         val id = graph.refresher.resolveModelId(token, repo.currentConfig())
         _session.update { it.copy(message = "Connected to \"${after.modelName}\" ($id)") }
-        if (modelChanged) RefreshWorker.refreshNow(getApplication())
+        if (modelChanged) refreshAfterChange()
     }
 
     fun loadModels() = launchBusy {
@@ -143,7 +144,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.updateConfig { it.copy(modelName = model.name, semanticModelId = model.id) }
         clearCachedData()
         _session.update { it.copy(models = emptyList(), measures = emptyList(), message = "Using \"${model.name}\"") }
-        RefreshWorker.refreshNow(getApplication())
+        refreshAfterChange()
     }
 
     /** Lists the model's measures with INFO.VIEW.MEASURES(), so the user can tap one to make it a KPI. */
@@ -174,7 +175,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val kpi = KpiDef(label.ifBlank { expression.trim().trim('[', ']') }.trim(), expression.trim())
             if (c.kpis.size >= AppConfig.MAX_KPIS || kpi in c.kpis) c else c.copy(kpis = c.kpis + kpi)
         }
-        RefreshWorker.refreshNow(getApplication())
+        refreshAfterChange()
     }
 
     /** Adds a measure as a KPI. Its format string, if any, is applied with FORMAT so the widget shows 87% rather than 0.87. */
@@ -189,7 +190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else s.copy(kpis = s.kpis.filterIndexed { j, _ -> j != i }, kpiSource = s.kpiSource - kpi)
         }
         updateAllWidgets(getApplication())
-        RefreshWorker.refreshNow(getApplication())
+        refreshAfterChange()
     }
 
     fun saveTable(title: String, query: String, maxRows: Int) = launchBusy {
@@ -198,7 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Don't show the old query's rows under the new settings while the new query runs.
         repo.updateSnapshot { s -> if (s.tableSource == q) s else s.copy(table = null, tableSource = "", tableError = null, tableAsOf = "") }
         updateAllWidgets(getApplication())
-        RefreshWorker.refreshNow(getApplication())
+        refreshAfterChange()
         _session.update { it.copy(message = "Table widget saved") }
     }
 
@@ -234,7 +235,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (before.asOfSettings != after.asOfSettings) {
             clearCachedData()
-            RefreshWorker.refreshNow(getApplication())
+            refreshAfterChange()
         }
         val label = AsOf.resolve(after)?.let { "As-of date: ${AsOf.label(it)}" } ?: "As-of date turned off"
         _session.update { it.copy(message = label) }
@@ -248,7 +249,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (before.asOfSettings != after.asOfSettings) {
             clearCachedData()
-            RefreshWorker.refreshNow(getApplication())
+            refreshAfterChange()
         } else {
             updateAllWidgets(getApplication())
         }
@@ -260,7 +261,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Turns the KPI widget's trend lines on or off. Turning them on fetches them straight away. */
     fun setShowTrends(show: Boolean) = launchBusy {
         repo.updateConfig { it.copy(showTrends = show) }
-        if (show) RefreshWorker.refreshNow(getApplication()) else updateAllWidgets(getApplication())
+        if (show) refreshAfterChange() else updateAllWidgets(getApplication())
     }
 
     /** Lists the model's text columns, to pick the scope column (e.g. the one holding "EMS Operations"). */
@@ -324,7 +325,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val after = repo.updateConfig { it.copy(scopeColumn = column.trim(), scopeValues = values) }
         if (before.asOfSettings != after.asOfSettings) {
             clearCachedData()
-            RefreshWorker.refreshNow(getApplication())
+            refreshAfterChange()
         }
         _session.update { it.copy(message = after.scopeLabel?.let { l -> "Scope: $l" } ?: "Scope filter turned off") }
     }
@@ -332,7 +333,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Turns the period switch on or off for one KPI, e.g. off for a point-in-time headcount. */
     fun setKpiUsesPeriods(kpi: KpiDef, use: Boolean) = launchBusy {
         repo.updateConfig { c -> c.copy(kpis = c.kpis.map { if (it == kpi) it.copy(usePeriods = use) else it }) }
-        RefreshWorker.refreshNow(getApplication())
+        refreshAfterChange()
     }
 
     /** Finds the model's date columns, so the user can pick the one that carries the "current date". */
@@ -368,10 +369,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         RefreshWorker.schedule(getApplication(), minutes, replace = true)
     }
 
-    fun refreshNow() = launchBusy {
+    fun refreshNow() = launchBusy { refresh(quiet = false) }
+
+    /** Changes how a KPI's number is shown, then reloads, because the model is asked for a different value. */
+    fun setKpiFormat(kpi: KpiDef, format: KpiFormat) = launchBusy {
+        repo.updateConfig { c -> c.copy(kpis = c.kpis.map { if (it == kpi) it.copy(numberFormat = format) else it }) }
+        refresh(quiet = true)
+    }
+
+    /**
+     * After a settings change: reload straight away, here in the app, so the Overview is up to date even when no
+     * widget is placed (the background worker only runs for widgets). Refresher.refresh also redraws the widgets.
+     */
+    private suspend fun refreshAfterChange() = refresh(quiet = true)
+
+    private var lastAutoRefresh = 0L
+    /** The KPI list the last automatic refresh ran for, so a list that keeps failing isn't retried on every resume. */
+    private var lastAutoKpis: List<KpiDef>? = null
+
+    /**
+     * Called when the app comes to the front: reloads the numbers if they're older than the refresh interval
+     * or were computed for other KPIs, so the Overview isn't stale. Quiet unless it fails.
+     */
+    fun refreshIfStale() {
+        viewModelScope.launch {
+            val cfg = repo.currentConfig()
+            if (!cfg.hasWidgetContent || cfg.workspaceId.isBlank() || auth.currentAccount() == null) return@launch
+            val snap = repo.currentSnapshot()
+            val now = System.currentTimeMillis()
+            val updated = maxOf(snap.kpisUpdatedAt, snap.tableUpdatedAt)
+            val otherKpis = cfg.kpis.isNotEmpty() && snap.kpiSource != cfg.kpis && cfg.kpis != lastAutoKpis
+            val stale = now - updated > cfg.refreshMinutes * 60_000L || otherKpis
+            // At most once a minute, so a failing refresh isn't retried on every return to the app.
+            if (!stale || now - lastAutoRefresh < 60_000L) return@launch
+            lastAutoRefresh = now
+            lastAutoKpis = cfg.kpis
+            busy { refresh(quiet = true) }
+        }
+    }
+
+    private suspend fun refresh(quiet: Boolean) {
         val result = graph.refresher.refresh()
         val message = when (result.outcome) {
-            Refresher.Outcome.SUCCESS -> result.message?.let { "Refreshed, with problems: $it" } ?: "Widgets refreshed"
+            Refresher.Outcome.SUCCESS -> result.message?.let { "Refreshed, with problems: $it" } ?: if (quiet) null else "Refreshed"
             else -> result.message ?: "Refresh failed"
         }
         if (result.outcome == Refresher.Outcome.FAILED && auth.currentAccount() != null &&
@@ -379,7 +419,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ) {
             _session.update { it.copy(needsReauth = true) }
         }
-        _session.update { it.copy(message = message) }
+        if (message != null) _session.update { it.copy(message = message) }
     }
 
     private suspend fun clearCachedData() {

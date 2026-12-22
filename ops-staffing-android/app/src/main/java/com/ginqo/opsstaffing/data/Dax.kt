@@ -54,7 +54,7 @@ object Dax {
     fun kpiQuery(kpis: List<KpiDef>, ctx: DaxContext): String {
         require(kpis.isNotEmpty()) { "No KPIs configured" }
         val args = kpis.flatMapIndexed { i, k ->
-            kpiColumns(k, ctx).map { p -> "\"${kpiColumn(i, p)}\", (\n${kpiExpression(k.expression, ctx, p)}\n)" }
+            kpiColumns(k, ctx).map { p -> "\"${kpiColumn(i, p)}\", (\n${kpiExpression(k.queryExpression, ctx, p)}\n)" }
         }
         return "EVALUATE ROW(" + args.joinToString(", ") + ")"
     }

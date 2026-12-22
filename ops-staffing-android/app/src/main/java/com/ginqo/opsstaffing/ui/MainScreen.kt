@@ -1,6 +1,23 @@
 package com.ginqo.opsstaffing.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import com.ginqo.opsstaffing.R
+import com.ginqo.opsstaffing.data.KpiFormat
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,8 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +42,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,13 +69,24 @@ import com.ginqo.opsstaffing.data.Periods
 import com.ginqo.opsstaffing.data.TableData
 import com.ginqo.opsstaffing.data.WidgetSnapshot
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The app's tabs. The four after Overview hold the settings, grouped as on the old single page. */
+enum class Tab(val label: String, val icon: Int) {
+    OVERVIEW("Overview", R.drawable.ic_nav_home),
+    CONNECT("Connect", R.drawable.ic_nav_account),
+    DATA("Data", R.drawable.ic_nav_filter),
+    WIDGETS("Widgets", R.drawable.ic_nav_widgets),
+    REFRESH("Refresh", R.drawable.ic_refresh),
+}
+
 @Composable
 fun MainScreen(viewModel: MainViewModel, onSignIn: () -> Unit) {
     val config by viewModel.config.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    var tab by rememberSaveable { mutableStateOf(Tab.OVERVIEW) }
+    // Keeps each tab's unsaved input (typed text, picked columns) while another tab is open.
+    val tabState = rememberSaveableStateHolder()
 
     LaunchedEffect(session.message) {
         session.message?.let {
@@ -70,40 +95,89 @@ fun MainScreen(viewModel: MainViewModel, onSignIn: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("OPS Staffing widgets") }) },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        val cfg = config ?: return@Scaffold
-        SettingsList(
-            busy = session.busy,
-            modifier = Modifier.padding(padding),
-            sections = listOf(
-                SettingsSection("account") { AccountCard(viewModel, cfg, session, onSignIn) },
-                SettingsSection("model") { ModelCard(viewModel, cfg, session) },
-                SettingsSection("scope") { ScopeCard(viewModel, cfg, session) },
-                SettingsSection("asOf") { AsOfCard(viewModel, cfg, session) },
-                SettingsSection("periods") { PeriodsCard(viewModel, cfg, session) },
-                SettingsSection("kpis") { KpiCard(viewModel, cfg, session) },
-                SettingsSection("table") { TableCard(viewModel, cfg, session) },
-                SettingsSection("refresh") { RefreshCard(viewModel, cfg, snapshot, session) },
-            ),
-        )
+    Box(Modifier.fillMaxSize().background(Brand.background)) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = Brand.textPrimary,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                NavigationBar(containerColor = Brand.navBar) {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(painterResource(t.icon), contentDescription = null) },
+                            label = { Text(t.label, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Brand.onPillSelected,
+                                selectedTextColor = Brand.pillSelected,
+                                indicatorColor = Brand.pillSelected,
+                                unselectedIconColor = Brand.textSecondary,
+                                unselectedTextColor = Brand.textSecondary,
+                            ),
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            val cfg = config ?: return@Scaffold
+            val modifier = Modifier.padding(padding)
+            tabState.SaveableStateProvider(tab.name) {
+                when (tab) {
+                    Tab.OVERVIEW -> OverviewScreen(viewModel, cfg, snapshot, session, onOpenTab = { tab = it }, modifier = modifier)
+                    Tab.CONNECT -> SettingsTab(
+                        "Connection", "Sign in, then pick the semantic model.", session.busy, modifier,
+                        SettingsSection("account") { AccountCard(viewModel, cfg, session, onSignIn) },
+                        SettingsSection("model") { ModelCard(viewModel, cfg, session) },
+                    )
+                    Tab.DATA -> SettingsTab(
+                        "Data", "Which slice of the model the KPIs show: scope, date and periods.", session.busy, modifier,
+                        SettingsSection("scope") { ScopeCard(viewModel, cfg, session) },
+                        SettingsSection("asOf") { AsOfCard(viewModel, cfg, session) },
+                        SettingsSection("periods") { PeriodsCard(viewModel, cfg, session) },
+                    )
+                    Tab.WIDGETS -> SettingsTab(
+                        "KPIs and table", "What the widgets and the Overview show, and how numbers look.", session.busy, modifier,
+                        SettingsSection("kpis") { KpiCard(viewModel, cfg, session) },
+                        SettingsSection("table") { TableCard(viewModel, cfg, session) },
+                    )
+                    Tab.REFRESH -> SettingsTab(
+                        "Refresh", "How often the widgets update, and the last result.", session.busy, modifier,
+                        SettingsSection("refresh") { RefreshCard(viewModel, cfg, snapshot, session) },
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
+private fun SettingsTab(title: String, subtitle: String, busy: Boolean, modifier: Modifier, vararg sections: SettingsSection) =
+    SettingsList(
+        busy = busy,
+        modifier = modifier,
+        sections = listOf(
+            SettingsSection("header") {
+                Column(Modifier.padding(top = 4.dp, bottom = 2.dp)) {
+                    Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(subtitle, color = Brand.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+        ) + sections,
+    )
+
+@Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+    BrandCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()
         }
     }
 }
 
 @Composable
-private fun AccountCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState, onSignIn: () -> Unit) = Section("1. Account") {
+private fun AccountCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState, onSignIn: () -> Unit) = Section("Account") {
     val account = session.account
     val auth = viewModel.auth
     val configured = AuthManager.isValidClientId(cfg.clientId)
@@ -156,7 +230,7 @@ private fun AccountCard(viewModel: MainViewModel, cfg: AppConfig, session: Sessi
 }
 
 @Composable
-private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("2. Semantic model") {
+private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("Semantic model") {
     var workspace by rememberSaveable(cfg.workspaceId) { mutableStateOf(cfg.workspaceId) }
     var name by rememberSaveable(cfg.modelName) { mutableStateOf(cfg.modelName) }
     // Keyed on workspace + name only: refreshes store the looked-up ID in the config, and that must not
@@ -193,7 +267,7 @@ private fun ModelCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ScopeCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("3. Scope") {
+private fun ScopeCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("Scope") {
     var column by rememberSaveable(cfg.scopeColumn) { mutableStateOf(cfg.scopeColumn) }
     var values by rememberSaveable(cfg.scopeValues) { mutableStateOf(cfg.scopeValues) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -305,7 +379,7 @@ private fun ScopeCard(viewModel: MainViewModel, cfg: AppConfig, session: Session
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("4. As-of date") {
+private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("As-of date") {
     var mode by rememberSaveable(cfg.asOfMode) { mutableStateOf(cfg.asOfMode) }
     var months by rememberSaveable(cfg.asOfMonthsBack) { mutableStateOf(cfg.asOfMonthsBack.toString()) }
     var fixed by rememberSaveable(cfg.asOfFixedDate) { mutableStateOf(cfg.asOfFixedDate) }
@@ -419,7 +493,7 @@ private fun AsOfCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionS
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("5. Periods (WTD · MTD · QTD · YTD)") {
+private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("Periods (WTD · MTD · QTD · YTD)") {
     var column by rememberSaveable(cfg.periodColumn) { mutableStateOf(cfg.periodColumn) }
     var weekStart by rememberSaveable(cfg.weekStart) { mutableStateOf(cfg.weekStart) }
     var defaultPeriod by rememberSaveable(cfg.defaultPeriod) { mutableStateOf(cfg.defaultPeriod) }
@@ -503,13 +577,14 @@ private fun PeriodsCard(viewModel: MainViewModel, cfg: AppConfig, session: Sessi
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) =
-    Section("6. KPI widget (up to ${AppConfig.MAX_KPIS})") {
+    Section("KPIs (up to ${AppConfig.MAX_KPIS})") {
         if (cfg.kpis.isEmpty()) Text("No KPIs yet. Pick measures below, or type a DAX expression.")
         cfg.kpis.forEach { k ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(k.label, style = MaterialTheme.typography.bodyLarge)
                     Text(k.expression, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    FormatPicker(k.numberFormat, enabled = !session.busy) { viewModel.setKpiFormat(k, it) }
                     if (cfg.periodsEnabled) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Switch(
@@ -576,8 +651,32 @@ private fun KpiCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionSt
         }
     }
 
+/** "Format: Short (1.21M) ▾", opening a menu of the formats with an example of each. */
 @Composable
-private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("7. Table widget") {
+private fun FormatPicker(current: KpiFormat, enabled: Boolean, onPick: (KpiFormat) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun describe(f: KpiFormat) = f.example().let { if (it.isEmpty()) f.label else "${f.label} · $it" }
+    Box {
+        TextButton(onClick = { open = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 0.dp)) {
+            Text("Format: ${describe(current)}")
+            Icon(painterResource(R.drawable.ic_arrow_drop_down), contentDescription = null)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            KpiFormat.entries.forEach { f ->
+                DropdownMenuItem(
+                    text = { Text(describe(f), fontWeight = if (f == current) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = {
+                        open = false
+                        if (f != current) onPick(f)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableCard(viewModel: MainViewModel, cfg: AppConfig, session: SessionState) = Section("Table") {
     var title by rememberSaveable(cfg.tableTitle) { mutableStateOf(cfg.tableTitle) }
     var query by rememberSaveable(cfg.tableQuery) { mutableStateOf(cfg.tableQuery) }
     var rows by rememberSaveable(cfg.tableMaxRows) { mutableStateOf(cfg.tableMaxRows.toString()) }
@@ -633,7 +732,7 @@ private fun PreviewTable(t: TableData) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("8. Refresh") {
+private fun RefreshCard(viewModel: MainViewModel, cfg: AppConfig, snapshot: WidgetSnapshot, session: SessionState) = Section("Refresh") {
     Text("Background refresh every:", style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AppConfig.REFRESH_CHOICES.forEach { m ->

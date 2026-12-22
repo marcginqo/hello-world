@@ -11,6 +11,7 @@ import com.ginqo.opsstaffing.data.KpiDef
 import com.ginqo.opsstaffing.data.Period
 import com.ginqo.opsstaffing.data.Periods
 import com.ginqo.opsstaffing.data.Dax
+import com.ginqo.opsstaffing.data.KpiFormat
 import com.ginqo.opsstaffing.data.KpiValue
 import com.ginqo.opsstaffing.data.PowerBiClient
 import com.ginqo.opsstaffing.data.PowerBiQueryException
@@ -22,6 +23,9 @@ import com.ginqo.opsstaffing.data.WidgetSnapshot
 import com.ginqo.opsstaffing.data.WidgetSnapshot.Status
 import com.ginqo.opsstaffing.widget.updateAllWidgets
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
@@ -251,8 +255,17 @@ class Refresher(
     /** Reads KPI [index] from a ROW() result: one value, or one per period. */
     private fun kpiValue(table: QueryTable, index: Int, kpi: KpiDef, ctx: DaxContext, defaultPeriod: Period): KpiValue {
         val periods = Dax.kpiColumns(kpi, ctx)
-        // FORMAT() turns a blank into "", so show the same dash as for a real blank.
-        fun read(column: String) = QueryResults.format(table.cell(0, column)).ifEmpty { "–" }
+        fun read(column: String): String {
+            val cell = table.cell(0, column)
+            // Only a real number gets the app's format. Text (a FORMAT the app couldn't strip, a measure that
+            // returns text, a date) is shown as the model sent it, never re-read as a number.
+            val p = cell as? JsonPrimitive
+            if (kpi.numberFormat != KpiFormat.MODEL && p != null && p !is JsonNull && !p.isString) {
+                p.doubleOrNull?.takeIf { it.isFinite() }?.let { return kpi.numberFormat.format(it) }
+            }
+            // FORMAT() turns a blank into "", so show the same dash as for a real blank.
+            return QueryResults.format(cell).ifEmpty { "–" }
+        }
         if (periods == listOf(null)) return KpiValue(kpi.label, read(Dax.kpiColumn(index)))
         val values = periods.filterNotNull().associateWith { p -> read(Dax.kpiColumn(index, p)) }
         return KpiValue(kpi.label, values[defaultPeriod] ?: values.values.first(), values)

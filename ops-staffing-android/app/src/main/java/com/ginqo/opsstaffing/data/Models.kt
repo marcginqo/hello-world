@@ -12,8 +12,16 @@ data class KpiDef(
      * uses @AsOfDate, because such an expression already sets its own date window and would ignore the period range.
      */
     val usePeriods: Boolean? = null,
+    /** How the value is shown on the widgets and in the app. */
+    val numberFormat: KpiFormat = KpiFormat.MODEL,
 ) {
     val periodsApply: Boolean get() = usePeriods ?: !Dax.containsAsOf(expression)
+
+    /**
+     * The expression sent to the model: as typed for [KpiFormat.MODEL], otherwise without an outer FORMAT(),
+     * so the model returns the plain number and the app formats it.
+     */
+    val queryExpression: String get() = if (numberFormat == KpiFormat.MODEL) expression else Dax.unformatted(expression)
 }
 
 /** Settings the user can change in the app. They're stored as JSON in DataStore. */

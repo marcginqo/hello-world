@@ -1,3 +1,7 @@
 <resources>
-    <style name="Theme.OpsStaffing" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Dark navy, like the widgets, so the window behind the app never flashes white. -->
+    <style name="Theme.OpsStaffing" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:colorBackground">@color/app_background</item>
+    </style>
 </resources>
