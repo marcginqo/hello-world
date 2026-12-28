@@ -1,8 +1,8 @@
 import type { FeatureCollection, Point as GeoPoint } from 'geojson';
-import { GeoJSONSource, LngLat, LngLatBounds, Map as MapLibre, NavigationControl, setWorkerUrl } from 'maplibre-gl';
+import { AttributionControl, GeoJSONSource, LngLat, LngLatBounds, Map as MapLibre, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import type { Bus, LineStatus, NetworkResponse, Train, TripResponse } from '../shared/types.ts';
+import type { Bus, Closure, LineStatus, NetworkResponse, Train, TripResponse } from '../shared/types.ts';
 import { along, Fleet, headingBetween, type Placed, trailing } from './animate.ts';
 import { area as areaOf, type AreaId } from './areas.ts';
 import { type CameraMode, type CameraState, currentCamera, mix, offset, rideCamera, turn } from './camera.ts';
@@ -38,6 +38,9 @@ interface Props {
   theme: Theme;
   selected: VehicleRef | null;
   onSelect: (vehicle: VehicleRef | null) => void;
+  closures: Closure[];
+  /** A closure's id when one was tapped, null when the tap hit nothing. */
+  onSelectClosure: (id: string | null) => void;
   /** Route and stops of the vehicle that is selected or ridden. */
   trip: TripResponse | null;
   /** Counts up when the user asks to see that whole route. */
@@ -120,7 +123,7 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, theme, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -198,6 +201,7 @@ export function MapView(props: Props) {
         bearing: near ? 30 : 0,
         // Moving labels are redrawn constantly; fading them would make them flicker.
         fadeDuration: 0,
+        attributionControl: false,
         maxZoom: 20,
         maxPitch: FREE_MAX_PITCH,
         maxBounds: [[-125, 48.2], [-120, 50.4]],
@@ -208,6 +212,14 @@ export function MapView(props: Props) {
       return;
     }
     instance.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
+    // On a phone the bottom edge is for the cards, so the credits go under the zoom buttons.
+    instance.addControl(new AttributionControl({ compact: true }), window.innerWidth > 720 ? 'bottom-right' : 'top-right');
+    // Shown in full at first, then folded into the "i" button.
+    const foldCredits = setTimeout(() => {
+      const credits = instance.getContainer().querySelector('.maplibregl-ctrl-attrib');
+      credits?.classList.remove('maplibregl-compact-show');
+      credits?.removeAttribute('open');
+    }, 6000);
 
     const models = new VehicleLayer(() => {
       const { markers, ride, camera, flying } = live.current;
@@ -256,7 +268,14 @@ export function MapView(props: Props) {
       return best;
     };
     instance.on('click', (e) => {
-      if (!live.current.ride) live.current.onSelect(vehicleAt(e.point.x, e.point.y, 24));
+      if (live.current.ride) return;
+      const { x, y } = e.point;
+      const vehicle = vehicleAt(x, y, 24);
+      const sign = !vehicle && instance.getLayer('closure-signs')
+        ? instance.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['closure-signs', 'closures'] })[0]
+        : undefined;
+      live.current.onSelect(vehicle);
+      live.current.onSelectClosure(sign ? String(sign.properties.id) : null);
     });
     instance.on('mousemove', (e) => {
       const over = !live.current.ride && vehicleAt(e.point.x, e.point.y, 14);
@@ -275,7 +294,10 @@ export function MapView(props: Props) {
       }
       zoomBefore = zoom;
     });
-    return () => instance.remove();
+    return () => {
+      clearTimeout(foldCredits);
+      instance.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -296,6 +318,19 @@ export function MapView(props: Props) {
       ),
     );
   }, [map, network, hiddenLines, theme]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.getSource<GeoJSONSource>('closures')?.setData({
+      type: 'FeatureCollection',
+      features: closures.flatMap(({ id, kind, line }) => (line ? [{
+        type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: line }, properties: { id, kind },
+      }] : [])),
+    });
+    map.getSource<GeoJSONSource>('closure-signs')?.setData(
+      points(closures, ({ id, kind, lon, lat }) => ({ lon, lat, properties: { id, kind } })),
+    );
+  }, [map, closures]);
 
   // One loop moves the vehicles, their labels, the selection ring and the camera.
   const redraw = useRef(() => {});

@@ -27,6 +27,8 @@ While riding, the cameras are Behind, Cab, Drone and Above. The speed shown is e
 
 Trains are drawn at street level, also where the real line is in a tunnel or on a viaduct.
 
+Road closures, incidents and major delays come from DriveBC, which covers highways and major bridges. City streets are not included: the City of Vancouver's open data on closures stopped being updated in September 2026.
+
 ### Run it
 
 Needs Node 22.9 or newer.

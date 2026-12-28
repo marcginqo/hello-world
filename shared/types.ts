@@ -96,3 +96,23 @@ export interface NetworkResponse {
   tracks: { lineId: string; color: string; coordinates: [number, number][] }[];
   stations: { name: string; lineIds: string[]; lat: number; lon: number }[];
 }
+
+export interface Closure {
+  id: string;
+  /** Closed now, or passable with trouble. */
+  kind: 'closed' | 'limited';
+  status: string;
+  title: string;
+  detail: string;
+  /** Expected end in epoch seconds. */
+  until: number | null;
+  lon: number;
+  lat: number;
+  line: [number, number][] | null;
+}
+
+export interface ClosuresResponse {
+  /** False if DriveBC can't be reached. */
+  ok: boolean;
+  closures: Closure[];
+}

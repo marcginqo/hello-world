@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatPacificTime } from '../shared/time.ts';
 import type {
-  Bus, BusesResponse, BusSystem, LineStatus, NetworkResponse, SourceStatus, Train, TrainsResponse,
+  Bus, BusesResponse, BusSystem, ClosuresResponse, LineStatus, NetworkResponse, SourceStatus, Train, TrainsResponse,
 } from '../shared/types.ts';
 import { AREAS, type AreaId } from './areas.ts';
 import type { CameraMode } from './camera.ts';
+import { ClosureCard } from './ClosureCard.tsx';
 import type { FlyControls as Controls } from './fly.ts';
 import { FlyControls, type FlyStatus } from './FlyControls.tsx';
 import { MapView, type VehicleRef } from './MapView.tsx';
@@ -63,6 +64,7 @@ function lineNote(line: LineStatus): string | null {
 export function App() {
   const { data: busData, failed: busesFailed } = usePolling<BusesResponse>('/api/buses', 15);
   const { data: trainData, failed: trainsFailed } = usePolling<TrainsResponse>('/api/trains', 20);
+  const { data: closureData } = usePolling<ClosuresResponse>('/api/closures', 120);
   const network = useNetwork(trainData?.ready ?? false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
@@ -70,6 +72,7 @@ export function App() {
   const [light, setLight] = useSaved<Light>('light', LIGHTS, 'auto');
   const theme = useTheme(light);
   const [selected, setSelected] = useState<VehicleRef | null>(null);
+  const [closureId, setClosureId] = useState<string | null>(null);
   const [routeRequest, setRouteRequest] = useState(0);
   const [ride, setRide] = useState<VehicleRef | null>(null);
   const [flying, setFlying] = useState(false);
@@ -94,12 +97,17 @@ export function App() {
     () => (trainData?.trains ?? []).filter((t) => !hidden.has(t.lineId)),
     [trainData, hidden],
   );
+  const closures = useMemo(
+    () => (hidden.has('closures') ? [] : (closureData?.closures ?? [])),
+    [closureData, hidden],
+  );
   const lines = useMemo(() => trainData?.lines ?? [], [trainData]);
 
   const findVehicle = (ref: VehicleRef | null) =>
     ref && (ref.kind === 'bus' ? buses : trains).find((v) => v.id === ref.id);
   const lineOf = (vehicle: Bus | Train) =>
     'lineId' in vehicle ? lines.find((l) => l.id === vehicle.lineId) : undefined;
+  const closure = ride ? undefined : closures.find((c) => c.id === closureId);
   const rideVehicle = findVehicle(ride);
   const selectedVehicle = findVehicle(selected);
   const trip = useTrip(rideVehicle ?? selectedVehicle);
@@ -140,6 +148,11 @@ export function App() {
           setSelected(vehicle);
           if (vehicle && window.innerWidth <= 720) setOpen(false);
         }}
+        closures={closures}
+        onSelectClosure={(id) => {
+          setClosureId(id);
+          if (id && window.innerWidth <= 720) setOpen(false);
+        }}
         onRide={startRide}
         onRideSpeed={setSpeed}
         onNothingToRide={() => setNotice('Nothing moving nearby yet. Try again in a minute.')}
@@ -163,7 +176,8 @@ export function App() {
           onRoute={flying ? undefined : () => setRouteRequest((n) => n + 1)}
         />
       )}
-      {!ride && !flying && !selectedVehicle && (
+      {closure && !selectedVehicle && <ClosureCard closure={closure} onClose={() => setClosureId(null)} />}
+      {!ride && !flying && !selectedVehicle && !closure && (
         <div className="actions">
           <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
             Ride along
@@ -173,6 +187,7 @@ export function App() {
             onClick={() => {
               setFlyStatus(null);
               setSelected(null);
+              setClosureId(null);
               setFlying(true);
             }}
           >
@@ -279,10 +294,27 @@ export function App() {
                 </li>
               ))}
             </ul>
+            <h2>Roads</h2>
+            <ul>
+              <li>
+                <label>
+                  <input type="checkbox" checked={!hidden.has('closures')} onChange={() => toggle('closures')} />
+                  <span className="sign closed" />
+                  <span className="name">Closures and delays</span>
+                  <span className="count">{closureData?.closures.length ?? ''}</span>
+                </label>
+                <p className="note">
+                  {closureData && !closureData.ok
+                    ? 'DriveBC is not responding. Retrying.'
+                    : 'Highways and major bridges, from DriveBC. City streets are not included.'}
+                </p>
+              </li>
+            </ul>
             <footer>
               Route and arrival data used in this product or service is provided by permission of
               TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data
               used in this product or service. Fraser Valley data source: BC Transit.
+              Road closures contain information licensed under the Open Government Licence – British Columbia.
             </footer>
           </div>
         )}

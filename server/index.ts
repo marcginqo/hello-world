@@ -3,6 +3,7 @@ import path from 'node:path';
 import compression from 'compression';
 import express from 'express';
 import type { BusesResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
+import { readClosures } from './closures.ts';
 import { config } from './config.ts';
 import { DailyQuota } from './quota.ts';
 import { RailTimetable } from './rail.ts';
@@ -92,6 +93,10 @@ app.get('/api/trip', (req, res) => {
   const trip: TripResponse | null = translink.tripOf(id) ?? bctransit.tripOf(id) ?? railTimetable()?.tripOf(id) ?? null;
   if (trip) res.set('Cache-Control', 'no-store').json(trip);
   else res.status(404).json({ message: 'No route for this vehicle' });
+});
+
+app.get('/api/closures', async (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(await readClosures(epoch()));
 });
 
 const dist = path.resolve('dist');

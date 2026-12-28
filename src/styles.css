@@ -52,7 +52,7 @@ main { position: relative; overflow: hidden; }
 .panel, .ride-top, .ride-bottom {
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
 }
-.immersed .maplibregl-ctrl-top-right { display: none; }
+.immersed .maplibregl-ctrl-top-right .maplibregl-ctrl-group { display: none; }
 .panel {
   position: absolute; top: 12px; left: 12px; width: 300px;
   max-height: calc(100% - 24px); display: flex; flex-direction: column;
@@ -151,6 +151,10 @@ li .note { margin-left: 48px; }
 .vehicle-card p .late { color: var(--warn); }
 .vehicle-card .small { font-size: 13px; }
 .vehicle-card .close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: -4px -6px -4px 0; color: var(--ink); background: none; border: 0; cursor: pointer; }
+.vehicle-card .detail { color: var(--ink); max-height: 24vh; overflow-y: auto; overflow-wrap: anywhere; }
+.sign { flex: none; width: 24px; height: 24px; }
+.sign.closed { border-radius: 50%; border: 2px solid #fff; background: linear-gradient(#fff, #fff) center / 58% 5px no-repeat #d3202f; }
+.sign.limited { background: #ffb020; clip-path: polygon(50% 4%, 100% 94%, 0 94%); }
 .buttons { display: flex; gap: 8px; margin-top: 12px; }
 .buttons .primary { flex: 1; }
 .buttons button { min-height: 46px; }
@@ -190,8 +194,10 @@ li .note { margin-left: 48px; }
   .panel { top: 8px; left: 8px; right: 56px; width: auto; max-height: 65%; }
   .panel li label { min-height: 44px; }
   .search input { font-size: 16px; }
-  .actions, .joystick, .altitude, .ride-bottom, .vehicle-card { bottom: 62px; }
-  .notice { bottom: 122px; }
+  .actions, .joystick, .altitude, .ride-bottom, .vehicle-card { bottom: 10px; }
+  .notice { bottom: 72px; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { max-width: 240px; }
+  .immersed .maplibregl-ctrl-top-right { top: 92px; }
 }
 @media (min-width: 721px) {
   main:not(.immersed) .vehicle-card { left: calc(50% + 155px); }

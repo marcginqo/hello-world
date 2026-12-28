@@ -16,6 +16,16 @@ interface Props {
   onClose: () => void;
 }
 
+export function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button type="button" className="close" aria-label="Close" onClick={onClose}>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+}
+
 export function Plate({ vehicle, line, color }: Pick<Props, 'vehicle' | 'line'> & { color: string }) {
   return (
     <span className="plate" style={{ background: color, color: textOn(color) }}>
@@ -52,11 +62,7 @@ export function VehicleCard({ vehicle, line, trip, theme, onRide, onRoute, onClo
       <header>
         <Plate vehicle={vehicle} line={line} color={color} />
         <h1>{bus ? busTitle(bus) : `To ${vehicle.headsign}`}</h1>
-        <button type="button" className="close" aria-label="Close" onClick={onClose}>
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          </svg>
-        </button>
+        <CloseButton onClose={onClose} />
       </header>
       <p>
         {late && <strong className={late.endsWith('late') ? 'late' : undefined}>{late}</strong>}{' '}

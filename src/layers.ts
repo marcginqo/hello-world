@@ -12,6 +12,9 @@ export const MODELS_FROM_ZOOM = 15.2;
 
 const FONT = ['Noto Sans Bold'];
 
+const CLOSED = '#d3202f';
+const LIMITED = '#ffb020';
+
 const LAYERS_BY_STYLE: Record<MarkerStyle, string[]> = {
   '3d': ['bus-capsules', 'train-capsules', 'bus-chips'],
   pictures: ['bus-pictures', 'bus-picture-routes', 'skytrain-pictures', 'commuter-pictures'],
@@ -45,6 +48,40 @@ function addArrow(map: MapLibre) {
   ctx.closePath();
   ctx.fill();
   map.addImage('vehicle-arrow', ctx.getImageData(0, 0, size, size), { sdf: true, pixelRatio: 2 });
+}
+
+/** A red disc with a white bar for closed, an amber triangle for restrictions. */
+function addSigns(map: MapLibre) {
+  const closed = canvas(56, 56);
+  closed.fillStyle = '#fff';
+  closed.arc(28, 28, 27, 0, Math.PI * 2);
+  closed.fill();
+  closed.fillStyle = CLOSED;
+  closed.beginPath();
+  closed.arc(28, 28, 23, 0, Math.PI * 2);
+  closed.fill();
+  closed.fillStyle = '#fff';
+  closed.fillRect(14, 23, 28, 10);
+  map.addImage('sign-closed', closed.getImageData(0, 0, 56, 56), { pixelRatio: 2 });
+  const limited = canvas(56, 56);
+  limited.lineJoin = 'round';
+  limited.beginPath();
+  limited.moveTo(28, 9);
+  limited.lineTo(49, 46);
+  limited.lineTo(7, 46);
+  limited.closePath();
+  limited.strokeStyle = '#3a2400';
+  limited.lineWidth = 10;
+  limited.stroke();
+  limited.strokeStyle = LIMITED;
+  limited.fillStyle = LIMITED;
+  limited.lineWidth = 5;
+  limited.stroke();
+  limited.fill();
+  limited.fillStyle = '#3a2400';
+  limited.fillRect(25.5, 19, 5, 14);
+  limited.fillRect(25.5, 37, 5, 5);
+  map.addImage('sign-limited', limited.getImageData(0, 0, 56, 56), { pixelRatio: 2 });
 }
 
 /** A route-number plate and a glowing capsule in one colour. */
@@ -96,7 +133,8 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
 
 export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   addArrow(map);
-  for (const id of ['tracks', 'route', 'route-stops', 'stations', 'buses', 'trains', 'selected']) {
+  addSigns(map);
+  for (const id of ['tracks', 'closures', 'closure-signs', 'route', 'route-stops', 'stations', 'buses', 'trains', 'selected']) {
     map.addSource(id, { type: 'geojson', data: EMPTY });
   }
   map.addLayer({
@@ -107,6 +145,16 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 14, 3, 18, 5],
       'line-opacity': 0.6,
     },
+  }, BUILDINGS);
+  // Closed roads get red and white stripes.
+  const closureWidth: ExpressionSpecification = ['interpolate', ['exponential', 1.6], ['zoom'], 9, 2.5, 14, 5, 17, 9, 20, 22];
+  map.addLayer({
+    id: 'closures', type: 'line', source: 'closures',
+    paint: { 'line-color': ['match', ['get', 'kind'], 'closed', CLOSED, LIMITED], 'line-width': closureWidth },
+  }, BUILDINGS);
+  map.addLayer({
+    id: 'closure-stripes', type: 'line', source: 'closures',
+    paint: { 'line-color': ['match', ['get', 'kind'], 'closed', '#ffffff', '#3a2400'], 'line-width': closureWidth, 'line-dasharray': [1.2, 1.2] },
   }, BUILDINGS);
   for (const [id, width, blur, opacity] of [['route-glow', 14, 12, 0.5], ['route', 3.5, 0, 0.95]] as const) {
     map.addLayer({
@@ -134,6 +182,15 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'text-anchor': 'left', 'text-offset': [0.9, 0],
     },
     paint: { 'text-halo-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'closure-signs', type: 'symbol', source: 'closure-signs',
+    layout: {
+      'icon-image': ['concat', 'sign-', ['get', 'kind']],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 14, 0.85, 17, 1.1],
+      // Signs may hide each other when zoomed out, but never a vehicle's label.
+      'icon-ignore-placement': false, 'icon-padding': 0,
+    },
   });
   map.addLayer({
     id: 'route-stops', type: 'circle', source: 'route-stops', minzoom: 10,
