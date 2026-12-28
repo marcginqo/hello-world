@@ -1,11 +1,13 @@
 import type { FeatureCollection, Point as GeoPoint } from 'geojson';
-import { GeoJSONSource, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
+import { GeoJSONSource, LngLat, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { Bus, LineStatus, NetworkResponse, ShapeResponse, Train } from '../shared/types.ts';
 import { along, Fleet, headingBetween, type Placed, trailing } from './animate.ts';
 import { area as areaOf, type AreaId } from './areas.ts';
 import { type CameraMode, type CameraState, currentCamera, mix, offset, rideCamera, turn } from './camera.ts';
+import { fly, type Flight, type FlyControls, look, takeOff } from './fly.ts';
+import type { FlyStatus } from './FlyControls.tsx';
 import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, recolorLayers, showMarkers } from './layers.ts';
 import { BUILDINGS, mapStyle, recolor } from './mapStyle.ts';
 import { COUPLING, LENGTHS, type ModelKind } from './models.ts';
@@ -36,6 +38,9 @@ interface Props {
   theme: Theme;
   ride: VehicleRef | null;
   camera: CameraMode;
+  flying: boolean;
+  flyControls: RefObject<FlyControls>;
+  onFlyStatus: (status: FlyStatus) => void;
   /** Counts up when the user asks to ride whatever is nearby. */
   rideRequest: number;
   onRide: (vehicle: VehicleRef | null) => void;
@@ -48,6 +53,7 @@ const TRAIN_CARS: Record<LineStatus['kind'], ModelKind[]> = {
   skytrain: ['skytrain', 'skytrain', 'skytrain', 'skytrain'],
   commuter: ['locomotive', 'coach', 'coach', 'coach', 'coach'],
 };
+const PLACES = new Set(['city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood']);
 const THEMES: Theme[] = ['day', 'night'];
 const TILT = 55;
 const FREE_MAX_PITCH = 70;
@@ -73,6 +79,22 @@ const metresPerPixel = (zoom: number) => (78_271 * Math.cos((49.2 * Math.PI) / 1
 const frameInterval = (map: MapLibre) =>
   reducedMotion() ? 5000 : Math.min(1000, Math.max(66, (metresPerPixel(map.getZoom()) / 2 / 12) * 1000));
 
+/** Name of the closest neighbourhood or town in the map data around the view. */
+function nearestPlace(map: MapLibre, lon: number, lat: number): string | null {
+  let best: string | null = null;
+  let bestDistance = Infinity;
+  for (const { geometry, properties } of map.querySourceFeatures('map', { sourceLayer: 'place' })) {
+    if (geometry.type !== 'Point' || !PLACES.has(properties.class)) continue;
+    const [x, y] = geometry.coordinates as [number, number];
+    const distance = Math.hypot((x - lon) * 0.65, y - lat);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = properties['name:latin'] ?? properties.name ?? best;
+    }
+  }
+  return best;
+}
+
 function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
   const wide = window.innerWidth > 720;
   const duration = reducedMotion() ? 0 : 1500;
@@ -92,7 +114,7 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, theme, ride, camera, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, ride, camera, flying, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -184,8 +206,8 @@ export function MapView(props: Props) {
     instance.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
 
     const models = new VehicleLayer(() => {
-      const { markers, ride, camera } = live.current;
-      if (markers !== '3d' && !ride) return [];
+      const { markers, ride, camera, flying } = live.current;
+      if (markers !== '3d' && !ride && !flying) return [];
       if (instance.getZoom() < MODELS_FROM_ZOOM) return [];
       const now = performance.now();
       // Slightly oversized from a distance, true size up close.
@@ -242,8 +264,8 @@ export function MapView(props: Props) {
     instance.on('zoomend', () => {
       const zoom = instance.getZoom();
       const crossed = (level: number) => (zoomBefore < level) !== (zoom < level);
-      const { markers, ride } = live.current;
-      if (!ride && markers === '3d' && !instance.isMoving()) {
+      const { markers, ride, flying } = live.current;
+      if (!ride && !flying && markers === '3d' && !instance.isMoving()) {
         if (zoom >= 15.2 && crossed(15.2) && instance.getPitch() < 10) instance.easeTo({ pitch: TILT, duration: 700 });
         if (zoom < 14 && crossed(14) && instance.getPitch() > 0) instance.easeTo({ pitch: 0, bearing: 0, duration: 700 });
       }
@@ -273,6 +295,7 @@ export function MapView(props: Props) {
 
   // One loop moves the vehicles, their labels, the open popup and the ride camera.
   const redraw = useRef(() => {});
+  const flight = useRef<Flight | null>(null);
   const blend = useRef<{ from: CameraState; startedAt: number } | null>(null);
   useEffect(() => {
     if (!map) return;
@@ -281,6 +304,8 @@ export function MapView(props: Props) {
     let lastModels = -Infinity;
     let lastSpeed = -Infinity;
     let lastFrame = performance.now();
+    let lastPlace = -Infinity;
+    let place: string | null = null;
     let rideHeading: number | null = null;
     let rideId: string | null = null;
 
@@ -342,7 +367,31 @@ export function MapView(props: Props) {
       // Ease through corners instead of snapping to each bend in the route.
       rideHeading += turn(rideHeading, heading) * (1 - Math.exp(-dt / 600));
       const at = camera === 'cab' ? front : rear;
-      let target = rideCamera(map, camera, { ...at, heading: rideHeading, long }, now);
+      moveCamera(rideCamera(map, camera, { ...at, heading: rideHeading, long }, now), now);
+      if (now - lastSpeed > 500) {
+        lastSpeed = now;
+        live.current.onRideSpeed(Math.round(along(p.item, p.seconds).metresPerSecond * 3.6));
+      }
+    };
+
+    const pilot = (now: number, dt: number) => {
+      if (!live.current.flying || !flight.current) return;
+      const f = (flight.current = fly(flight.current, live.current.flyControls.current, dt));
+      const view = map.calculateCameraOptionsFromCameraLngLatAltRotation([f.lon, f.lat], f.altitude, f.heading, f.pitch);
+      const center = LngLat.convert(view.center!);
+      moveCamera({ lon: center.lng, lat: center.lat, zoom: view.zoom!, pitch: f.pitch, bearing: f.heading }, now);
+      if (now - lastPlace > 1000) {
+        lastPlace = now;
+        place = nearestPlace(map, center.lng, center.lat);
+      }
+      if (now - lastSpeed > 150) {
+        lastSpeed = now;
+        live.current.onFlyStatus({ altitude: Math.round(f.altitude / 10) * 10, heading: f.heading, place });
+      }
+    };
+
+    /** Goes to a camera position, gliding there first if the view just changed. */
+    const moveCamera = (target: CameraState, now: number) => {
       const b = blend.current;
       if (b) {
         const f = Math.min(1, (now - b.startedAt) / 1600);
@@ -352,18 +401,15 @@ export function MapView(props: Props) {
         if (f === 1) blend.current = null;
       }
       map.jumpTo({ center: [target.lon, target.lat], zoom: target.zoom, pitch: target.pitch, bearing: target.bearing });
-      if (now - lastSpeed > 500) {
-        lastSpeed = now;
-        live.current.onRideSpeed(Math.round(along(p.item, p.seconds).metresPerSecond * 3.6));
-      }
     };
 
     const loop = (now: number) => {
-      const { markers, ride } = live.current;
+      const { markers, ride, flying } = live.current;
       const dt = Math.min(200, now - lastFrame);
       lastFrame = now;
       follow(now, dt);
-      const models = (markers === '3d' || ride) && map.getZoom() >= MODELS_FROM_ZOOM;
+      pilot(now, dt);
+      const models = (markers === '3d' || ride || flying) && map.getZoom() >= MODELS_FROM_ZOOM;
       if (models && !ride && now - lastModels >= (reducedMotion() ? 1000 : 32)) {
         lastModels = now;
         map.triggerRepaint();
@@ -375,7 +421,7 @@ export function MapView(props: Props) {
     };
     redraw.current = () => drawLabels(performance.now());
     const onMove = () => {
-      if (!live.current.ride) redraw.current();
+      if (!live.current.ride && !live.current.flying) redraw.current();
     };
     map.on('moveend', onMove);
     frame = requestAnimationFrame(loop);
@@ -424,17 +470,19 @@ export function MapView(props: Props) {
     redraw.current();
   }, [map, theme]);
 
+  const riding = ride !== null;
+  const immersed = riding || flying;
   const firstMarkers = useRef(markers);
   useEffect(() => {
     if (!map) return;
-    // Riding always happens in 3D.
-    showMarkers(map, ride ? '3d' : markers);
+    // Riding and flying always happen in 3D.
+    showMarkers(map, immersed ? '3d' : markers);
     if (firstMarkers.current !== markers) {
       firstMarkers.current = markers;
       const tilted = markers === '3d' && map.getZoom() >= MODELS_FROM_ZOOM;
       map.easeTo({ pitch: tilted ? TILT : 0, ...(tilted ? {} : { bearing: 0 }), duration: reducedMotion() ? 0 : 600 });
     }
-  }, [map, markers, ride]);
+  }, [map, markers, immersed]);
 
   // Forget vehicles that have left, so an all-day tab doesn't collect them.
   useEffect(() => {
@@ -472,10 +520,9 @@ export function MapView(props: Props) {
     else live.current.onNothingToRide();
   }, [map, rideRequest]);
 
-  // Entering and leaving a ride.
-  const riding = ride !== null;
+  // Handing the camera over to a ride or flight, and back.
   useEffect(() => {
-    if (!map || !riding) return;
+    if (!map || !immersed) return;
     setSelection(null);
     map.stop();
     map.setMaxZoom(22);
@@ -486,9 +533,44 @@ export function MapView(props: Props) {
       const { lng, lat } = map.getCenter();
       map.setMaxPitch(FREE_MAX_PITCH);
       map.setMaxZoom(20);
-      map.easeTo({ center: [lng, lat], zoom: 16.5, pitch: TILT, duration: reducedMotion() ? 0 : 1000 });
+      map.easeTo({ center: [lng, lat], zoom: Math.min(16.5, Math.max(13, map.getZoom())), pitch: TILT, duration: reducedMotion() ? 0 : 1000 });
     };
-  }, [map, riding]);
+  }, [map, immersed]);
+
+  useEffect(() => {
+    if (!map || !flying) return;
+    const from = currentCamera(map);
+    flight.current = takeOff(from);
+    blend.current = reducedMotion() ? null : { from, startedAt: performance.now() };
+    // Dragging the view looks around; a tap still picks a vehicle.
+    const surface = map.getCanvasContainer();
+    let last: { id: number; x: number; y: number } | null = null;
+    const down = (e: PointerEvent) => {
+      last ??= { id: e.pointerId, x: e.clientX, y: e.clientY };
+    };
+    const move = (e: PointerEvent) => {
+      if (!last || e.pointerId !== last.id || !flight.current) return;
+      flight.current = look(flight.current, e.clientX - last.x, e.clientY - last.y);
+      last = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    };
+    const up = (e: PointerEvent) => {
+      if (e.pointerId === last?.id) last = null;
+    };
+    const { touchAction } = surface.style;
+    surface.style.touchAction = 'none';
+    surface.addEventListener('pointerdown', down);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      flight.current = null;
+      surface.style.touchAction = touchAction;
+      surface.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [map, flying]);
 
   useEffect(() => {
     if (map && ride) {

@@ -52,7 +52,7 @@ main { position: relative; overflow: hidden; }
 .panel, .ride-top, .ride-bottom {
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
 }
-.riding .maplibregl-ctrl-top-right { display: none; }
+.immersed .maplibregl-ctrl-top-right { display: none; }
 .panel {
   position: absolute; top: 12px; left: 12px; width: 300px;
   max-height: calc(100% - 24px); display: flex; flex-direction: column;
@@ -105,7 +105,19 @@ li .note { margin-left: 48px; }
 .switch { align-items: center; margin-bottom: 14px; }
 .switch legend { float: left; margin-right: auto; padding: 0; }
 
-.ride-button { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); padding: 13px 24px 10px; font-size: 17px; }
+.actions { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); display: flex; gap: 8px; }
+.actions button { padding: 13px 24px 10px; font-size: 17px; white-space: nowrap; }
+
+.joystick, .altitude {
+  position: absolute; bottom: 34px; background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.joystick { left: 18px; width: 136px; height: 136px; border-radius: 50%; display: grid; place-items: center; cursor: grab; }
+.joystick:active { cursor: grabbing; }
+.joystick span { width: 58px; height: 58px; border-radius: 50%; background: var(--accent); }
+.altitude { right: 18px; width: 84px; border-radius: 12px; text-align: center; }
+.altitude p { margin: 0; font-variant-numeric: tabular-nums; }
+.altitude button { display: grid; place-items: center; width: 100%; height: 52px; padding: 0; color: var(--ink); background: none; border: 0; cursor: pointer; touch-action: none; }
 .notice {
   position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); margin: 0; padding: 9px 16px 7px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; white-space: nowrap;
@@ -151,6 +163,6 @@ li .note { margin-left: 48px; }
   .panel { top: 8px; left: 8px; right: 56px; width: auto; max-height: 65%; }
   .panel li label { min-height: 44px; }
   .search input { font-size: 16px; }
-  .ride-button, .ride-bottom { bottom: 62px; }
+  .actions, .joystick, .altitude, .ride-bottom { bottom: 62px; }
   .notice { bottom: 122px; }
 }

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatPacificTime } from '../shared/time.ts';
 import type {
   BusesResponse, BusSystem, LineStatus, NetworkResponse, SourceStatus, TrainsResponse,
 } from '../shared/types.ts';
 import { AREAS, type AreaId } from './areas.ts';
 import type { CameraMode } from './camera.ts';
+import type { FlyControls as Controls } from './fly.ts';
+import { FlyControls, type FlyStatus } from './FlyControls.tsx';
 import { MapView, type VehicleRef } from './MapView.tsx';
 import { RideCard } from './RideCard.tsx';
 import { busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
@@ -66,6 +68,9 @@ export function App() {
   const [light, setLight] = useSaved<Light>('light', LIGHTS, 'auto');
   const theme = useTheme(light);
   const [ride, setRide] = useState<VehicleRef | null>(null);
+  const [flying, setFlying] = useState(false);
+  const [flyStatus, setFlyStatus] = useState<FlyStatus | null>(null);
+  const flyControls = useRef<Controls>({ forward: 0, turn: 0, climb: 0 });
   const [camera, setCamera] = useState<CameraMode>('behind');
   const [rideRequest, setRideRequest] = useState(0);
   const [speed, setSpeed] = useState(0);
@@ -105,10 +110,15 @@ export function App() {
   const count = (system: BusSystem) => busData?.buses.filter((b) => b.system === system).length ?? 0;
 
   return (
-    <main className={ride ? 'riding' : undefined}>
+    <main className={ride || flying ? 'immersed' : undefined}>
       <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers} theme={theme}
         ride={ride} camera={camera} rideRequest={rideRequest}
-        onRide={setRide} onRideSpeed={setSpeed}
+        flying={flying} flyControls={flyControls} onFlyStatus={setFlyStatus}
+        onRide={(vehicle) => {
+          setRide(vehicle);
+          setFlying(false);
+        }}
+        onRideSpeed={setSpeed}
         onNothingToRide={() => setNotice('Nothing moving nearby yet. Try again in a minute.')}
         onRideEnded={() => {
           setRide(null);
@@ -122,12 +132,24 @@ export function App() {
           speed={speed} theme={theme} camera={camera} onCamera={setCamera} onLeave={() => setRide(null)}
         />
       )}
-      {!ride && (
-        <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
-          Ride along
-        </button>
+      {flying && <FlyControls controls={flyControls} status={flyStatus} onLeave={() => setFlying(false)} />}
+      {!ride && !flying && (
+        <div className="actions">
+          <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
+            Ride along
+          </button>
+          <button
+            type="button" className="primary fly-button"
+            onClick={() => {
+              setFlyStatus(null);
+              setFlying(true);
+            }}
+          >
+            Fly
+          </button>
+        </div>
       )}
-      <section className="panel" aria-label="Vehicles shown" hidden={ride !== null}>
+      <section className="panel" aria-label="Vehicles shown" hidden={ride !== null || flying}>
         <header>
           <h1>Transit live</h1>
           <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
