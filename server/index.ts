@@ -44,6 +44,11 @@ const app = express();
 app.disable('x-powered-by');
 app.use(compression());
 
+// Up as soon as the server listens; the timetables load in the background.
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
 app.get('/api/buses', async (_req, res) => {
   const now = epoch();
   const [a, b] = await Promise.all([translink.read(now), bctransit.read(now)]);

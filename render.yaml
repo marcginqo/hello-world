@@ -1,0 +1,16 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: vancouver-transit-live
+    runtime: node
+    plan: free
+    region: oregon # closest to Vancouver
+    # The build tools are devDependencies, so include them explicitly.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRANSLINK_API_KEY
+        sync: false # Render asks for this; never put the key in this file

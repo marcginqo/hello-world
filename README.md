@@ -29,6 +29,16 @@ Without a key everything works except TransLink buses. Get one at https://www.tr
 
 For production, `npm run build` then `npm start` serves the app and API together on port 8787.
 
+### Put it online with Render
+
+`render.yaml` holds the setup, so this works from a phone browser:
+
+1. Sign in at https://dashboard.render.com with GitHub and give it access to this repository.
+2. Choose **New**, then **Blueprint**, and pick this repository and the branch that has the app.
+3. Enter your TransLink key when asked for `TRANSLINK_API_KEY`, then deploy.
+
+The free plan sleeps after 15 minutes without visitors, and the next visit takes a minute or more to load. The daily request count resets whenever the service restarts.
+
 ### How it works
 
 - `server/` downloads both timetables daily, polls the bus feeds and works out train positions. All viewers share one cached copy, and feeds are only polled while someone is watching.
