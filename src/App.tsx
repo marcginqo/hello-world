@@ -123,6 +123,7 @@ export function App() {
       <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers}
         ride={ride} camera={camera} rideRequest={rideRequest}
         onRide={setRide} onRideSpeed={setSpeed}
+        onNothingToRide={() => setNotice('Nothing moving nearby yet. Try again in a minute.')}
         onRideEnded={() => {
           setRide(null);
           setNotice('That trip has ended.');

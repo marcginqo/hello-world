@@ -38,6 +38,7 @@ interface Props {
   rideRequest: number;
   onRide: (vehicle: VehicleRef | null) => void;
   onRideEnded: () => void;
+  onNothingToRide: () => void;
   onRideSpeed: (kmh: number) => void;
 }
 
@@ -437,7 +438,9 @@ export function MapView(props: Props) {
     const now = performance.now();
     const center = map.getCenter();
     let best: VehicleRef | null = null;
-    let bestDistance = Infinity;
+    // About 9 km, or what is on screen: never whisk the user off to another city.
+    const bounds = map.getBounds();
+    let bestDistance = Math.max(0.08, (bounds.getNorth() - bounds.getSouth()) / 2);
     const check = (kind: VehicleRef['kind'], placed: Placed<Bus | Train>[]) => {
       for (const p of placed) {
         if (along(p.item, p.seconds).metresPerSecond < 1) continue;
@@ -451,6 +454,7 @@ export function MapView(props: Props) {
     check('train', trainFleet.current.at(now));
     check('bus', busFleet.current.at(now));
     if (best) live.current.onRide(best);
+    else live.current.onNothingToRide();
   }, [map, rideRequest]);
 
   // Entering and leaving a ride.
