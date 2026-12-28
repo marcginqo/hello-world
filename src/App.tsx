@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatPacificTime } from '../shared/time.ts';
 import type {
-  Bus, BusesResponse, BusSystem, ClosuresResponse, LineStatus, NetworkResponse, SourceStatus, Train, TrainsResponse,
+  Bus, BusesResponse, BusSystem, ClosuresResponse, LineStatus, NetworkResponse, SourceStatus, Train, TrainsResponse, WeatherPlace,
+  WeatherResponse,
 } from '../shared/types.ts';
 import { AREAS, type AreaId } from './areas.ts';
 import type { CameraMode } from './camera.ts';
 import { ClosureCard } from './ClosureCard.tsx';
 import type { FlyControls as Controls } from './fly.ts';
 import { FlyControls, type FlyStatus } from './FlyControls.tsx';
-import { MapView, type VehicleRef } from './MapView.tsx';
+import { type MapItem, MapView, type VehicleRef } from './MapView.tsx';
 import { RideCard } from './RideCard.tsx';
+import { skyUrl } from './sky.ts';
 import { busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
 import { type Light, nextChange, useTheme } from './theme.ts';
 import { VehicleCard } from './VehicleCard.tsx';
+import { WeatherButton, WeatherCard } from './WeatherCard.tsx';
 import { usePolling } from './usePolling.ts';
 import { useSaved } from './useSaved.ts';
 import { useTrip } from './useTrip.ts';
@@ -61,10 +64,16 @@ function lineNote(line: LineStatus): string | null {
   return `Next train ${day}${formatPacificTime(line.nextDeparture)}`;
 }
 
+function nearest(places: WeatherPlace[], { lon, lat }: { lon: number; lat: number }): WeatherPlace | undefined {
+  const distance = (p: WeatherPlace) => Math.hypot((p.lon - lon) * 0.65, p.lat - lat);
+  return places.reduce<WeatherPlace | undefined>((best, p) => (best && distance(best) <= distance(p) ? best : p), undefined);
+}
+
 export function App() {
   const { data: busData, failed: busesFailed } = usePolling<BusesResponse>('/api/buses', 15);
   const { data: trainData, failed: trainsFailed } = usePolling<TrainsResponse>('/api/trains', 20);
   const { data: closureData } = usePolling<ClosuresResponse>('/api/closures', 120);
+  const { data: weatherData } = usePolling<WeatherResponse>('/api/weather', 300);
   const network = useNetwork(trainData?.ready ?? false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
@@ -72,7 +81,8 @@ export function App() {
   const [light, setLight] = useSaved<Light>('light', LIGHTS, 'auto');
   const theme = useTheme(light);
   const [selected, setSelected] = useState<VehicleRef | null>(null);
-  const [closureId, setClosureId] = useState<string | null>(null);
+  const [item, setItem] = useState<MapItem | null>(null);
+  const [center, setCenter] = useState({ lon: -123.12, lat: 49.27 });
   const [routeRequest, setRouteRequest] = useState(0);
   const [ride, setRide] = useState<VehicleRef | null>(null);
   const [flying, setFlying] = useState(false);
@@ -101,13 +111,19 @@ export function App() {
     () => (hidden.has('closures') ? [] : (closureData?.closures ?? [])),
     [closureData, hidden],
   );
+  const weather = useMemo(
+    () => (hidden.has('weather') ? [] : (weatherData?.places ?? [])),
+    [weatherData, hidden],
+  );
   const lines = useMemo(() => trainData?.lines ?? [], [trainData]);
 
   const findVehicle = (ref: VehicleRef | null) =>
     ref && (ref.kind === 'bus' ? buses : trains).find((v) => v.id === ref.id);
   const lineOf = (vehicle: Bus | Train) =>
     'lineId' in vehicle ? lines.find((l) => l.id === vehicle.lineId) : undefined;
-  const closure = ride ? undefined : closures.find((c) => c.id === closureId);
+  const closure = ride || item?.kind !== 'closure' ? undefined : closures.find((c) => c.id === item.id);
+  const weatherPlace = ride || item?.kind !== 'weather' ? undefined : weather.find((w) => w.id === item.id);
+  const weatherHere = nearest(weather, center);
   const rideVehicle = findVehicle(ride);
   const selectedVehicle = findVehicle(selected);
   const trip = useTrip(rideVehicle ?? selectedVehicle);
@@ -149,9 +165,11 @@ export function App() {
           if (vehicle && window.innerWidth <= 720) setOpen(false);
         }}
         closures={closures}
-        onSelectClosure={(id) => {
-          setClosureId(id);
-          if (id && window.innerWidth <= 720) setOpen(false);
+        weather={weather}
+        onCenter={setCenter}
+        onSelectItem={(tapped) => {
+          setItem(tapped);
+          if (tapped && window.innerWidth <= 720) setOpen(false);
         }}
         onRide={startRide}
         onRideSpeed={setSpeed}
@@ -176,8 +194,9 @@ export function App() {
           onRoute={flying ? undefined : () => setRouteRequest((n) => n + 1)}
         />
       )}
-      {closure && !selectedVehicle && <ClosureCard closure={closure} onClose={() => setClosureId(null)} />}
-      {!ride && !flying && !selectedVehicle && !closure && (
+      {closure && !selectedVehicle && <ClosureCard closure={closure} onClose={() => setItem(null)} />}
+      {weatherPlace && !selectedVehicle && <WeatherCard place={weatherPlace} onClose={() => setItem(null)} />}
+      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
         <div className="actions">
           <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
             Ride along
@@ -187,7 +206,7 @@ export function App() {
             onClick={() => {
               setFlyStatus(null);
               setSelected(null);
-              setClosureId(null);
+              setItem(null);
               setFlying(true);
             }}
           >
@@ -294,8 +313,16 @@ export function App() {
                 </li>
               ))}
             </ul>
-            <h2>Roads</h2>
+            <h2>Weather and roads</h2>
             <ul>
+              <li>
+                <label>
+                  <input type="checkbox" checked={!hidden.has('weather')} onChange={() => toggle('weather')} />
+                  <img className="sky" src={skyUrl('partly')} alt="" />
+                  <span className="name">Weather</span>
+                </label>
+                {weatherData && !weatherData.ok && <p className="note warn">Environment Canada is not responding. Retrying.</p>}
+              </li>
               <li>
                 <label>
                   <input type="checkbox" checked={!hidden.has('closures')} onChange={() => toggle('closures')} />
@@ -304,9 +331,8 @@ export function App() {
                   <span className="count">{closureData?.closures.length ?? ''}</span>
                 </label>
                 <p className="note">
-                  {closureData && !closureData.ok
-                    ? 'DriveBC is not responding. Retrying.'
-                    : 'Highways and major bridges, from DriveBC. City streets are not included.'}
+                  Streets in Vancouver, and highways across the region. Other cities' streets are not included.
+                  {closureData && closureData.missing.length > 0 && ` Not responding: ${closureData.missing.join(', ')}.`}
                 </p>
               </li>
             </ul>
@@ -314,9 +340,20 @@ export function App() {
               Route and arrival data used in this product or service is provided by permission of
               TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data
               used in this product or service. Fraser Valley data source: BC Transit.
-              Road closures contain information licensed under the Open Government Licence – British Columbia.
+              Road closures contain information licensed under the Open Government Licence – British Columbia,
+              and data from the City of Vancouver. Weather: Environment and Climate Change Canada.
             </footer>
           </div>
+        )}
+        {weatherHere && (
+          <WeatherButton
+            place={weatherHere}
+            onOpen={() => {
+              setSelected(null);
+              setItem({ kind: 'weather', id: weatherHere.id });
+              if (window.innerWidth <= 720) setOpen(false);
+            }}
+          />
         )}
       </section>
     </main>

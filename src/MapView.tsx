@@ -2,7 +2,7 @@ import type { FeatureCollection, Point as GeoPoint } from 'geojson';
 import { AttributionControl, GeoJSONSource, LngLat, LngLatBounds, Map as MapLibre, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import type { Bus, Closure, LineStatus, NetworkResponse, Train, TripResponse } from '../shared/types.ts';
+import type { Bus, Closure, LineStatus, NetworkResponse, Train, TripResponse, WeatherPlace } from '../shared/types.ts';
 import { along, Fleet, headingBetween, type Placed, trailing } from './animate.ts';
 import { area as areaOf, type AreaId } from './areas.ts';
 import { type CameraMode, type CameraState, currentCamera, mix, offset, rideCamera, turn } from './camera.ts';
@@ -12,6 +12,7 @@ import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, recolorLayers, show
 import { BUILDINGS, mapStyle, recolor } from './mapStyle.ts';
 import { COUPLING, LENGTHS, type ModelKind } from './models.ts';
 import { nextStopIndex } from './describe.ts';
+import { addSkyImages } from './sky.ts';
 import { busColor, lineColor } from './systems.ts';
 import type { Theme } from './theme.ts';
 import { type Car, VehicleLayer } from './VehicleLayer.ts';
@@ -23,6 +24,11 @@ setWorkerUrl(workerUrl);
 
 export interface VehicleRef {
   kind: 'bus' | 'train';
+  id: string;
+}
+
+export interface MapItem {
+  kind: 'closure' | 'weather';
   id: string;
 }
 
@@ -39,8 +45,11 @@ interface Props {
   selected: VehicleRef | null;
   onSelect: (vehicle: VehicleRef | null) => void;
   closures: Closure[];
-  /** A closure's id when one was tapped, null when the tap hit nothing. */
-  onSelectClosure: (id: string | null) => void;
+  weather: WeatherPlace[];
+  /** What was tapped besides vehicles, or null when the tap hit nothing. */
+  onSelectItem: (item: MapItem | null) => void;
+  /** The middle of the map, after the user moved it. */
+  onCenter: (center: { lon: number; lat: number }) => void;
   /** Route and stops of the vehicle that is selected or ridden. */
   trip: TripResponse | null;
   /** Counts up when the user asks to see that whole route. */
@@ -123,7 +132,7 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, weather, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -271,15 +280,25 @@ export function MapView(props: Props) {
       if (live.current.ride) return;
       const { x, y } = e.point;
       const vehicle = vehicleAt(x, y, 24);
-      const sign = !vehicle && instance.getLayer('closure-signs')
-        ? instance.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['closure-signs', 'closures'] })[0]
+      const item = !vehicle && instance.getLayer('weather')
+        ? instance.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], {
+            layers: ['weather', 'closure-signs', 'closures', 'closure-areas'],
+          })[0]
         : undefined;
       live.current.onSelect(vehicle);
-      live.current.onSelectClosure(sign ? String(sign.properties.id) : null);
+      live.current.onSelectItem(item
+        ? { kind: item.layer.id === 'weather' ? 'weather' : 'closure', id: String(item.properties.id) }
+        : null);
     });
     instance.on('mousemove', (e) => {
       const over = !live.current.ride && vehicleAt(e.point.x, e.point.y, 14);
       instance.getCanvas().style.cursor = over ? 'pointer' : '';
+    });
+
+    instance.on('moveend', () => {
+      if (live.current.ride || live.current.flying) return;
+      const { lng, lat } = instance.getCenter();
+      live.current.onCenter({ lon: lng, lat });
     });
 
     // Lean into the city when zooming in to street level, and flatten on the way out.
@@ -327,10 +346,33 @@ export function MapView(props: Props) {
         type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: line }, properties: { id, kind },
       }] : [])),
     });
+    map.getSource<GeoJSONSource>('closure-areas')?.setData({
+      type: 'FeatureCollection',
+      features: closures.flatMap(({ id, kind, area }) => (area ? [{
+        type: 'Feature' as const, geometry: { type: 'MultiPolygon' as const, coordinates: area }, properties: { id, kind },
+      }] : [])),
+    });
     map.getSource<GeoJSONSource>('closure-signs')?.setData(
-      points(closures, ({ id, kind, lon, lat }) => ({ lon, lat, properties: { id, kind } })),
+      points(closures, ({ id, kind, area, lon, lat }) => ({
+        // City streets only get signs once zoomed in, or they would bury the map.
+        lon, lat, properties: { id, kind, from: !area ? 0 : kind === 'closed' ? 12 : 14 },
+      })),
     );
   }, [map, closures]);
+
+  useEffect(() => {
+    if (!map) return;
+    let cancelled = false;
+    addSkyImages(map).then(() => {
+      if (cancelled) return;
+      map.getSource<GeoJSONSource>('weather')?.setData(
+        points(weather, ({ id, sky, temperature, lon, lat }) => ({ lon, lat, properties: { id, sky, label: `${temperature}°` } })),
+      );
+    }, () => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [map, weather]);
 
   // One loop moves the vehicles, their labels, the selection ring and the camera.
   const redraw = useRef(() => {});

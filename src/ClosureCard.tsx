@@ -22,7 +22,7 @@ export function ClosureCard({ closure, onClose }: { closure: Closure; onClose: (
         {closure.until && ` until ${dateText(closure.until)} (expected)`}
       </p>
       {closure.detail && <p className="detail">{closure.detail}</p>}
-      <p className="small">Source: DriveBC</p>
+      <p className="small">Source: {closure.source}</p>
     </section>
   );
 }

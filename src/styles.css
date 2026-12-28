@@ -151,7 +151,21 @@ li .note { margin-left: 48px; }
 .vehicle-card p .late { color: var(--warn); }
 .vehicle-card .small { font-size: 13px; }
 .vehicle-card .close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: -4px -6px -4px 0; color: var(--ink); background: none; border: 0; cursor: pointer; }
-.vehicle-card .detail { color: var(--ink); max-height: 24vh; overflow-y: auto; overflow-wrap: anywhere; }
+.vehicle-card .detail { color: var(--ink); white-space: pre-line; max-height: 24vh; overflow-y: auto; overflow-wrap: anywhere; }
+.vehicle-card .weather-warning { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 700; }
+.weather-warning a { color: inherit; }
+.hours { display: flex; justify-content: space-between; list-style: none; margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.hours li { display: grid; justify-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.hours time, .hours span { font-size: 13px; color: var(--muted); }
+.hours img, .sky { width: 28px; height: 28px; }
+.sky { flex: none; }
+.panel .weather-button {
+  position: absolute; top: 0; left: calc(100% + 10px); display: flex; align-items: center; gap: 7px;
+  min-height: 44px; padding: 5px 12px 5px 8px; font-size: 17px; background: var(--panel); border-radius: 8px;
+}
+.weather-button img { width: 30px; height: 30px; }
+.weather-button strong { padding-top: 3px; }
+.weather-button .sign { width: 17px; height: 17px; }
 .sign { flex: none; width: 24px; height: 24px; }
 .sign.closed { border-radius: 50%; border: 2px solid #fff; background: linear-gradient(#fff, #fff) center / 58% 5px no-repeat #d3202f; }
 .sign.limited { background: #ffb020; clip-path: polygon(50% 4%, 100% 94%, 0 94%); }
@@ -196,6 +210,7 @@ li .note { margin-left: 48px; }
   .search input { font-size: 16px; }
   .actions, .joystick, .altitude, .ride-bottom, .vehicle-card { bottom: 10px; }
   .notice { bottom: 72px; }
+  .panel .weather-button { top: calc(100% + 8px); left: -1px; }
   .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { max-width: 240px; }
   .immersed .maplibregl-ctrl-top-right { top: 92px; }
 }

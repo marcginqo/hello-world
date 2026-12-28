@@ -118,7 +118,7 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
   map.setPaintProperty('station-names', 'text-color', contrast);
   map.setPaintProperty('station-names', 'text-halo-color', base);
   map.setPaintProperty('route-stops', 'circle-color', base);
-  for (const id of ['route-stop-names', 'next-stop-name']) {
+  for (const id of ['route-stop-names', 'next-stop-name', 'weather']) {
     map.setPaintProperty(id, 'text-color', contrast);
     map.setPaintProperty(id, 'text-halo-color', base);
   }
@@ -134,7 +134,7 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
 export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   addArrow(map);
   addSigns(map);
-  for (const id of ['tracks', 'closures', 'closure-signs', 'route', 'route-stops', 'stations', 'buses', 'trains', 'selected']) {
+  for (const id of ['tracks', 'closures', 'closure-areas', 'closure-signs', 'weather', 'route', 'route-stops', 'stations', 'buses', 'trains', 'selected']) {
     map.addSource(id, { type: 'geojson', data: EMPTY });
   }
   map.addLayer({
@@ -145,6 +145,10 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 14, 3, 18, 5],
       'line-opacity': 0.6,
     },
+  }, BUILDINGS);
+  map.addLayer({
+    id: 'closure-areas', type: 'fill', source: 'closure-areas', minzoom: 12,
+    paint: { 'fill-color': ['match', ['get', 'kind'], 'closed', CLOSED, LIMITED], 'fill-opacity': 0.45 },
   }, BUILDINGS);
   // Closed roads get red and white stripes.
   const closureWidth: ExpressionSpecification = ['interpolate', ['exponential', 1.6], ['zoom'], 9, 2.5, 14, 5, 17, 9, 20, 22];
@@ -185,9 +189,11 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   });
   map.addLayer({
     id: 'closure-signs', type: 'symbol', source: 'closure-signs',
+    filter: ['>=', ['zoom'], ['get', 'from']],
     layout: {
       'icon-image': ['concat', 'sign-', ['get', 'kind']],
       'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 14, 0.85, 17, 1.1],
+      'symbol-sort-key': ['get', 'from'],
       // Signs may hide each other when zoomed out, but never a vehicle's label.
       'icon-ignore-placement': false, 'icon-padding': 0,
     },
@@ -316,5 +322,15 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   map.addLayer({
     id: 'selected', type: 'circle', source: 'selected',
     paint: { 'circle-radius': 24, 'circle-color': 'transparent', 'circle-stroke-width': 3 },
+  });
+  // On top, or trains would cover the numbers. Up close, the weather button takes over.
+  map.addLayer({
+    id: 'weather', type: 'symbol', source: 'weather', maxzoom: 12.5,
+    layout: {
+      'icon-image': ['concat', 'sky-', ['get', 'sky']], 'icon-anchor': 'right', 'icon-allow-overlap': true,
+      'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': 16, 'text-anchor': 'left', 'text-offset': [0.1, 0.05],
+      'text-allow-overlap': true,
+    },
+    paint: { 'text-halo-width': 1.8 },
   });
 }

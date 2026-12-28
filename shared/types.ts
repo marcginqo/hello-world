@@ -109,10 +109,45 @@ export interface Closure {
   lon: number;
   lat: number;
   line: [number, number][] | null;
+  /** City closures are drawn as areas (polygons). */
+  area: [number, number][][][] | null;
+  source: string;
 }
 
 export interface ClosuresResponse {
-  /** False if DriveBC can't be reached. */
-  ok: boolean;
+  /** Names of sources that can't be reached. */
+  missing: string[];
   closures: Closure[];
+}
+
+export type Sky =
+  | 'sun' | 'moon' | 'partly' | 'partly-night' | 'cloud' | 'rain' | 'snow' | 'storm' | 'fog';
+
+export interface WeatherHour {
+  time: number;
+  temperature: number;
+  sky: Sky;
+  /** Chance of rain or snow in percent. */
+  chance: number;
+}
+
+export interface WeatherPlace {
+  id: string;
+  name: string;
+  lon: number;
+  lat: number;
+  temperature: number;
+  sky: Sky;
+  condition: string;
+  wind: number | null;
+  /** Where and when it was measured; null if the numbers are forecast. */
+  measured: { station: string; time: number } | null;
+  hours: WeatherHour[];
+  warnings: { text: string; url: string | null }[];
+}
+
+export interface WeatherResponse {
+  /** False if the weather service can't be reached. */
+  ok: boolean;
+  places: WeatherPlace[];
 }
