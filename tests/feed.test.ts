@@ -5,7 +5,7 @@ import GtfsRealtime from 'gtfs-realtime-bindings';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseLine } from '../server/csv.ts';
 import { DailyQuota } from '../server/quota.ts';
-import { BusFeed, decodeBuses } from '../server/realtime.ts';
+import { BusFeed, decodeBuses, withoutRoute } from '../server/realtime.ts';
 
 const { FeedMessage } = GtfsRealtime.transit_realtime;
 const NOW = 1_798_484_000;
@@ -31,6 +31,12 @@ describe('decoding', () => {
     const buses = decodeBuses(feed([5, 3600]), 'translink', null, NOW);
     expect(buses).toHaveLength(1);
     expect(buses[0]).toMatchObject({ id: 'translink:v0', bearing: null, speedKmh: null, occupancy: null });
+  });
+  it('removes a route number repeated in the headsign', () => {
+    expect(withoutRoute('23 Pacific/To Main St Station', '23')).toBe('Pacific/To Main St Station');
+    expect(withoutRoute('099 Commercial-Broadway', '99')).toBe('Commercial-Broadway');
+    expect(withoutRoute('22nd St Station', '22')).toBe('22nd St Station');
+    expect(withoutRoute('Broadway - to Downtown', '57')).toBe('Broadway - to Downtown');
   });
   it('splits quoted CSV cells', () => {
     expect(parseLine('a,"b, ""c""",')).toEqual(['a', 'b, "c"', '']);

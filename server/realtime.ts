@@ -18,6 +18,12 @@ const OCCUPANCY: Record<number, string> = {
   6: 'Not accepting passengers',
 };
 
+/** TransLink repeats the route in its headsigns: "23 Pacific/To Main St Station". */
+export function withoutRoute(headsign: string, route: string): string {
+  const [first = '', ...rest] = headsign.split(' ');
+  return route && rest.length && first.replace(/^0+(?=\d)/, '') === route ? rest.join(' ') : headsign;
+}
+
 export function decodeBuses(
   bytes: Uint8Array,
   system: BusSystem,
@@ -40,7 +46,10 @@ export function decodeBuses(
       system,
       route: route?.shortName ?? '',
       routeName: route?.longName ?? '',
-      headsign: timetable?.headsigns.get(v.trip?.tripId ?? '') ?? '',
+      headsign: withoutRoute(
+        timetable?.headsigns.get(v.trip?.tripId ?? '') ?? '',
+        route?.shortName ?? '',
+      ),
       lat,
       lon,
       bearing: sent(v.position, 'bearing') ? (bearing ?? null) : null,
