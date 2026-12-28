@@ -17,7 +17,9 @@ No public live feed for the trains was found, so they are placed along the track
 
 Buses report their position every so often. Between reports they move along their route at timetable pace, and each new report corrects them. A bus stops moving four minutes after its last report, and one that is off its route stays where it reported.
 
-Vehicles show as pictures or as dots; the switch is at the top of the list. In dots view, solid dots are GPS reports and hollow rings are estimates. Pictures grow with the zoom, turn into dots when zoomed far out, and are to scale once zoomed in to street level.
+The map opens as a 3D city at night. Zoomed in, buses and trains are 3D models; further out they become glowing capsules, then dots (hollow rings are timetable estimates). The switch at the top of the list changes this to flat pictures or plain dots.
+
+**Ride along** follows a moving vehicle near the middle of the map, or tap any vehicle and choose it there. The cameras are Behind, Cab, Drone and Above. The speed shown is estimated from the route and timetable. Trains are drawn at street level, also where the real line is in a tunnel or on a viaduct.
 
 ### Run it
 
@@ -46,7 +48,7 @@ The free plan sleeps after 15 minutes without visitors, and the next visit takes
 ### How it works
 
 - `server/` downloads both timetables daily, polls the bus feeds and works out train positions. All viewers share one cached copy, and feeds are only polled while someone is watching.
-- `src/` is the React and MapLibre front end. The basemap is OpenFreeMap.
+- `src/` is the React and MapLibre front end. The basemap is OpenFreeMap data in a style of its own (`mapStyle.ts`); `models.ts` and `VehicleLayer.ts` draw the 3D vehicles, and `camera.ts` holds the ride cameras.
 - `shared/` holds the API types and Pacific time handling. BC stayed on UTC-7 in November 2026, which older timezone data gets wrong.
 
 A TransLink key allows 1,000 requests a day. The server polls every 90 seconds (`TRANSLINK_POLL_SECONDS`) and stops at 980 a day.

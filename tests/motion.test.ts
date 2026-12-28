@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pathBetween, project, smoothSchedule, type Shape } from '../server/motion.ts';
+import { pathBetween, pathWithTail, project, smoothSchedule, type Shape } from '../server/motion.ts';
 import { predict, type TrackedBus } from '../server/realtime.ts';
 import { along, Fleet } from '../src/animate.ts';
 
@@ -11,6 +11,10 @@ describe('paths', () => {
   it('follows the corner instead of cutting across it', () => {
     const path = pathBetween(shape, schedule, 1050, 1150);
     expect(path).toEqual([0, -122.995, 49, 50, -122.99, 49, 100, -122.99, 49.005]);
+  });
+  it('adds the stretch behind, and a wait before moving on', () => {
+    expect(pathWithTail(shape, schedule, 1100, 1150, 50)).toEqual([-50, -122.995, 49, 0, -122.99, 49, 50, -122.99, 49.005]);
+    expect(pathWithTail(shape, schedule, 1100, 1150, 50, 10).filter((_, i) => i % 3 === 0)).toEqual([-50, 0, 10, 60]);
   });
   it('spreads out stops that share a rounded time', () => {
     expect(smoothSchedule([0, 60, 60, 120], [0, 5, 7, 9])).toEqual({ times: [0, 60, 120], distances: [0, 5, 9] });
@@ -28,11 +32,11 @@ describe('predicting buses', () => {
   const bus = (extra: Partial<TrackedBus['placement'] & object> = {}): TrackedBus => ({
     id: 'b', system: 'translink', route: '1', routeName: '', headsign: '', lat: 49, lon: -122.995,
     bearing: null, speedKmh: null, nextStop: null, occupancy: null, reportedAt: NOW - 50,
-    placement: { shape, schedule, scheduleTime: 1050, movesFrom: NOW - 50, ...extra },
+    placement: { shape, schedule, scheduleTime: 1050, movesFrom: NOW - 50, delay: 0, ...extra },
   });
   it('moves on from the report by the time since', () => {
     const { path } = predict(bus(), NOW);
-    expect(path.slice(0, 3)).toEqual([0, -122.99, 49]);
+    expect(path.slice(0, 6)).toEqual([-6, -122.9906, 49, 0, -122.99, 49]);
     expect(path.at(-3)).toBe(45);
   });
   it('holds a bus that has not departed', () => {
@@ -52,7 +56,7 @@ describe('playback', () => {
     expect(along(item, 5).lon).toBeCloseTo(-122.995, 6);
     expect(along(item, 5).heading).toBeCloseTo(90, 5);
     expect(along(item, 99).lon).toBe(-122.99);
-    expect(along({ ...item, path: [] }, 5)).toEqual({ lon: -123, lat: 49, heading: null });
+    expect(along({ ...item, path: [] }, 5)).toEqual({ lon: -123, lat: 49, heading: null, metresPerSecond: 0 });
   });
   it('eases into corrections without jumping', () => {
     const fleet = new Fleet<typeof item>();

@@ -2,7 +2,7 @@ import GtfsRealtime from 'gtfs-realtime-bindings';
 import type { Bus, BusSystem, SourceStatus } from '../shared/types.ts';
 import type { DailyQuota } from './quota.ts';
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
-import { pathBetween, project, timeAt, type Schedule, type Shape } from './motion.ts';
+import { pathWithTail, project, shapeCoordinates, timeAt, type Schedule, type Shape } from './motion.ts';
 import type { StaticData } from './static.ts';
 
 const { FeedMessage } = GtfsRealtime.transit_realtime;
@@ -14,6 +14,8 @@ const MAX_AGE = 10 * 60;
 const MAX_PREDICTION = 4 * 60;
 /** Movement sent per response; browsers ask again well before it runs out. */
 const AHEAD = 45;
+/** Road already covered, so the bus lines up with the street behind it. */
+const TAIL = 6;
 /** Further from its route than this, a bus is on a detour and can't be predicted. */
 const MAX_OFF_ROUTE_METRES = 120;
 
@@ -34,7 +36,7 @@ export function withoutRoute(headsign: string, route: string): string {
 }
 
 /** A reported bus placed on its timetable, ready to be moved along its route. */
-export interface TrackedBus extends Omit<Bus, 'path'> {
+export interface TrackedBus extends Omit<Bus, 'path' | 'delay'> {
   placement: {
     shape: Shape;
     schedule: Schedule;
@@ -42,6 +44,7 @@ export interface TrackedBus extends Omit<Bus, 'path'> {
     scheduleTime: number;
     /** Epoch seconds from which it moves: the report, or departure if it is waiting to start. */
     movesFrom: number;
+    delay: number;
   } | null;
 }
 
@@ -67,28 +70,31 @@ function place(
   if (spot.metresOff > MAX_OFF_ROUTE_METRES) return null;
 
   const scheduleTime = timeAt(schedule, spot.distance);
-  let movesFrom = reportedAt;
-  const first = schedule.times[0]!;
-  if (scheduleTime - first < 30) {
-    // At its first stop: it waits for departure time. Take the service day that fits best.
-    const departures = [-1, 0].map((day) => serviceDayStart(serviceDate(reportedAt, day)) + first);
-    const departure = departures.sort((a, b) => Math.abs(a - reportedAt) - Math.abs(b - reportedAt))[0]!;
-    movesFrom = Math.max(reportedAt, departure);
-  }
-  return { shape, schedule, scheduleTime, movesFrom };
+  // The trip may belong to yesterday's service; take the day that fits best.
+  const delays = [-1, 0].map(
+    (day) => reportedAt - serviceDayStart(serviceDate(reportedAt, day)) - scheduleTime,
+  );
+  const delay = Math.abs(delays[0]!) < Math.abs(delays[1]!) ? delays[0]! : delays[1]!;
+  // Early at its first stop, a bus waits there for departure time.
+  const waiting = scheduleTime - schedule.times[0]! < 30 && delay < 0;
+  return {
+    shape, schedule, scheduleTime,
+    movesFrom: waiting ? reportedAt - delay : reportedAt,
+    delay: waiting ? 0 : Math.round(delay),
+  };
 }
 
 /** Moves a bus along its route at timetable pace, starting from its last report. */
 export function predict({ placement, ...bus }: TrackedBus, now: number): Bus {
-  if (!placement || now - bus.reportedAt > MAX_PREDICTION) return { ...bus, path: [] };
+  const delay = placement?.delay ?? null;
+  if (!placement || now - bus.reportedAt > MAX_PREDICTION) return { ...bus, delay, path: [] };
   const { shape, schedule, scheduleTime, movesFrom } = placement;
   const latest = Math.min(now + AHEAD, bus.reportedAt + MAX_PREDICTION);
   const last = schedule.times.at(-1)!;
   const moved = (at: number) => Math.min(last, scheduleTime + Math.max(0, at - movesFrom));
-  const path = pathBetween(shape, schedule, moved(now), moved(latest));
   const wait = Math.max(0, movesFrom - now);
-  if (wait > 0) for (let i = 0; i < path.length; i += 3) path[i]! += wait;
-  return { ...bus, path };
+  const path = pathWithTail(shape, schedule, moved(now), moved(latest), TAIL, wait);
+  return { ...bus, delay, path };
 }
 
 export function decodeBuses(
@@ -196,6 +202,12 @@ export class BusFeed {
         pollSeconds,
       },
     };
+  }
+
+  /** Route of a bus by its id. */
+  shapeOf(id: string): [number, number][] | null {
+    const placement = this.decoded?.buses.find((bus) => bus.id === id)?.placement;
+    return placement ? shapeCoordinates(placement.shape) : null;
   }
 
   /** Placing buses on their routes is the slow part, so it happens once per download. */

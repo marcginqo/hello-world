@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import compression from 'compression';
 import express from 'express';
-import type { BusesResponse, TrainsResponse } from '../shared/types.ts';
+import type { BusesResponse, ShapeResponse, TrainsResponse } from '../shared/types.ts';
 import { config } from './config.ts';
 import { DailyQuota } from './quota.ts';
 import { RailTimetable } from './rail.ts';
@@ -85,6 +85,18 @@ app.get('/api/network', (_req, res) => {
   const timetable = railTimetable();
   if (!timetable) res.status(503).json({ message: 'Loading' });
   else res.json(timetable.network());
+});
+
+app.get('/api/shape', (req, res) => {
+  const id = String(req.query.id ?? '');
+  const coordinates =
+    translink.shapeOf(id) ?? bctransit.shapeOf(id) ?? railTimetable()?.shapeOf(id) ?? null;
+  if (!coordinates) {
+    res.status(404).json({ message: 'No route for this vehicle' });
+    return;
+  }
+  const body: ShapeResponse = { coordinates };
+  res.json(body);
 });
 
 const dist = path.resolve('dist');

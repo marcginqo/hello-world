@@ -1,6 +1,7 @@
 /**
  * Where a vehicle is expected over the next seconds, flattened to save space:
- * [seconds from `now`, lon, lat, seconds, lon, lat, …].
+ * [seconds from `now`, lon, lat, seconds, lon, lat, …]. It starts a little
+ * before `now`, so a long vehicle has track to stand on.
  */
 export type Path = number[];
 
@@ -22,6 +23,8 @@ export interface Bus {
   speedKmh: number | null;
   nextStop: string | null;
   occupancy: string | null;
+  /** Seconds behind the timetable at the last report; negative is early. */
+  delay: number | null;
   /** Epoch seconds of the GPS report. */
   reportedAt: number;
 }
@@ -71,6 +74,11 @@ export interface TrainsResponse {
   message: string | null;
   trains: Train[];
   lines: LineStatus[];
+}
+
+/** The full route of one vehicle's current trip. */
+export interface ShapeResponse {
+  coordinates: [number, number][];
 }
 
 export interface NetworkResponse {

@@ -1,10 +1,10 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { BusSystem, LineStatus } from '../shared/types.ts';
-import { SYSTEM_COLORS } from './systems.ts';
+import { lineColor, SYSTEM_COLORS } from './systems.ts';
 
-export type MarkerStyle = 'pictures' | 'dots';
+export type MarkerStyle = '3d' | 'pictures' | 'dots';
 
-const GLASS = '#d9ecf7';
+const GLASS = '#22304a';
 const DARK = '#1b2330';
 
 interface Picture {
@@ -28,7 +28,7 @@ const wheels = (xs: number[], y: number, r: number) =>
 // Every vehicle is drawn from the side, facing right.
 const busPicture = (color: string) =>
   picture(120, 54,
-    `<path d="M10 3H108Q115 3 116 11L118 30V42H2V11Q2 3 10 3Z" fill="${color}" stroke="#fff" stroke-width="3"/>` +
+    `<path d="M10 3H108Q115 3 116 11L118 30V42H2V11Q2 3 10 3Z" fill="${color}" stroke="${DARK}" stroke-width="2"/>` +
     windows([9, 29, 49], 11, 17, 16) +
     `<rect x="70" y="11" width="16" height="29" rx="2" fill="${GLASS}"/><path d="M78 11V40" stroke="${color}" stroke-width="2"/>` +
     `<path d="M92 11H108Q110 11 110.5 13L112.5 28H92Z" fill="${GLASS}"/>` +
@@ -69,7 +69,7 @@ export function busPictureOf(system: BusSystem): Picture {
 }
 
 export function trainPictureOf(line: LineStatus): Picture {
-  return line.kind === 'commuter' ? commuterPicture(line.color) : skytrainPicture(line.color);
+  return line.kind === 'commuter' ? commuterPicture(lineColor(line.color)) : skytrainPicture(lineColor(line.color));
 }
 
 export const pictureUrl = (p: Picture) => `data:image/svg+xml,${encodeURIComponent(p.svg)}`;

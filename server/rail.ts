@@ -1,6 +1,6 @@
 import type { LineStatus, NetworkResponse, Train } from '../shared/types.ts';
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
-import { pathBetween, type Schedule } from './motion.ts';
+import { locate, pathWithTail, shapeCoordinates, type Schedule } from './motion.ts';
 import type { Calendar, RailTrip, StaticData } from './static.ts';
 
 export function runsOn(calendar: Calendar, serviceId: string, date: string): boolean {
@@ -16,6 +16,8 @@ export function runsOn(calendar: Calendar, serviceId: string, date: string): boo
 
 /** How far ahead to send train movement; browsers ask again well before it runs out. */
 const AHEAD = 60;
+/** Track already covered, for the rear carriages. */
+const TAIL = 15;
 
 export class RailTimetable {
   private readonly byDate = new Map<string, RailTrip[]>();
@@ -62,18 +64,18 @@ export class RailTimetable {
         if (!shape) continue;
         const i = stops.findIndex((s) => s.time > seconds);
         const to = stops[i]!;
-        const path = pathBetween(
+        const path = pathWithTail(
           shape,
           this.schedule(trip),
           seconds,
           Math.min(seconds + AHEAD, stops.at(-1)!.time),
+          TAIL,
         );
         trains.push({
           id: `${date}:${trip.id}`,
           lineId: trip.routeId,
           headsign: trip.headsign.replace(/^.*?\bTo\s+/i, ''),
-          lon: path[1]!,
-          lat: path[2]!,
+          ...locate(shape, this.schedule(trip), seconds),
           path,
           nextStation: this.stationName(to.stopId),
           nextArrival: serviceDayStart(date) + to.time,
@@ -81,6 +83,13 @@ export class RailTimetable {
       }
     }
     return trains;
+  }
+
+  /** Route of a train by the id trainsAt gave it. */
+  shapeOf(id: string): [number, number][] | null {
+    const trip = this.data.railTrips.find((t) => t.id === id.slice(id.indexOf(':') + 1));
+    const shape = trip && this.data.shapes.get(trip.shapeId);
+    return shape ? shapeCoordinates(shape) : null;
   }
 
   private lines() {
@@ -125,8 +134,7 @@ export class RailTimetable {
           drawn.add(trip.shapeId);
           const shape = this.data.shapes.get(trip.shapeId);
           if (!shape) continue;
-          const coordinates = shape.lons.map((lon, i): [number, number] => [lon, shape.lats[i]!]);
-          tracks.push({ lineId: route.id, color: route.color, coordinates });
+          tracks.push({ lineId: route.id, color: route.color, coordinates: shapeCoordinates(shape) });
         }
         for (const { stopId } of trip.stops) {
           const name = this.stationName(stopId);

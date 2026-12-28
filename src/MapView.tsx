@@ -1,21 +1,27 @@
 import type { FeatureCollection, Point as GeoPoint } from 'geojson';
-import { type ExpressionSpecification, GeoJSONSource, type SymbolLayerSpecification, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
+import { GeoJSONSource, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef, useState } from 'react';
-import type { Bus, LineStatus, NetworkResponse, Train } from '../shared/types.ts';
-import { formatPacificTime } from '../shared/time.ts';
-import { Fleet, type Placed } from './animate.ts';
-import { AREAS, type AreaId } from './areas.ts';
-import { SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
+import type { Bus, LineStatus, NetworkResponse, ShapeResponse, Train } from '../shared/types.ts';
+import { along, Fleet, headingBetween, type Placed, trailing } from './animate.ts';
+import { area as areaOf, type AreaId } from './areas.ts';
+import { type CameraMode, type CameraState, currentCamera, mix, offset, rideCamera, turn } from './camera.ts';
+import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, showMarkers } from './layers.ts';
+import { BUILDINGS, mapStyle } from './mapStyle.ts';
+import { COUPLING, LENGTHS, type ModelKind } from './models.ts';
+import { busPopup, trainPopup } from './popup.ts';
+import { lineColor, SYSTEM_COLORS } from './systems.ts';
+import { type Car, VehicleLayer } from './VehicleLayer.ts';
 import {
-  addPicture, busImage, busPictureOf, BUS_SIZE, LARGE_FROM_ZOOM, orient, PICTURES_FROM_ZOOM, trainImage, trainPictureOf, TRAIN_SIZE,
-  type MarkerStyle,
+  addPicture, busImage, busPictureOf, type MarkerStyle, orient, trainImage, trainPictureOf,
 } from './vehicles.ts';
 
 setWorkerUrl(workerUrl);
 
-const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
-const FONT = ['Noto Sans Bold'];
+export interface VehicleRef {
+  kind: 'bus' | 'train';
+  id: string;
+}
 
 interface Props {
   buses: Bus[];
@@ -26,130 +32,24 @@ interface Props {
   /** A new object each time an area is chosen, so choosing it again works. */
   area: { id: AreaId };
   markers: MarkerStyle;
+  ride: VehicleRef | null;
+  camera: CameraMode;
+  /** Counts up when the user asks to ride whatever is nearby. */
+  rideRequest: number;
+  onRide: (vehicle: VehicleRef | null) => void;
+  onRideEnded: () => void;
+  onRideSpeed: (kmh: number) => void;
 }
 
-const DOT_LAYERS = ['buses', 'trains'];
-const DOT_DETAIL_LAYERS = ['bus-arrows', 'bus-routes'];
-const PICTURE_LAYERS = ['bus-pictures', 'bus-picture-routes', 'skytrain-pictures', 'commuter-pictures'];
-const CLICKABLE = ['buses', 'trains', 'bus-pictures', 'skytrain-pictures', 'commuter-pictures'];
-
-type Selection = { kind: 'bus' | 'train'; id: string } | null;
-
-function addArrow(map: MapLibre) {
-  const size = 32;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.beginPath();
-  ctx.moveTo(size / 2, 4);
-  ctx.lineTo(size - 7, 21);
-  ctx.lineTo(size / 2, 16);
-  ctx.lineTo(7, 21);
-  ctx.closePath();
-  ctx.fill();
-  map.addImage('vehicle-arrow', ctx.getImageData(0, 0, size, size), { sdf: true, pixelRatio: 2 });
-}
-
-function addLayers(map: MapLibre) {
-  addArrow(map);
-  for (const id of ['tracks', 'stations', 'buses', 'trains']) {
-    map.addSource(id, { type: 'geojson', data: EMPTY });
-  }
-  map.addLayer({
-    id: 'tracks', type: 'line', source: 'tracks',
-    layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: {
-      'line-color': ['get', 'color'],
-      'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2, 14, 5],
-      'line-opacity': 0.55,
-    },
-  });
-  map.addLayer({
-    id: 'stations', type: 'circle', source: 'stations', minzoom: 10.5,
-    paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10.5, 2, 14, 5],
-      'circle-color': '#fff', 'circle-stroke-color': '#3b4252', 'circle-stroke-width': 1.5,
-    },
-  });
-  map.addLayer({
-    id: 'station-names', type: 'symbol', source: 'stations', minzoom: 12,
-    layout: {
-      'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 12,
-      'text-anchor': 'left', 'text-offset': [0.9, 0],
-    },
-    paint: { 'text-color': '#1b2330', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
-  });
-  map.addLayer({
-    id: 'bus-arrows', type: 'symbol', source: 'buses', minzoom: 11.5,
-    filter: ['has', 'bearing'],
-    layout: {
-      'icon-image': 'vehicle-arrow', 'icon-rotate': ['get', 'bearing'],
-      'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
-      // Sits just outside the dot, pointing the way the bus is heading.
-      'icon-offset': ['interpolate', ['linear'], ['zoom'], 11.5, ['literal', [0, -8]], 14, ['literal', [0, -18]]],
-    },
-    paint: { 'icon-color': ['get', 'color'] },
-  });
-  map.addLayer({
-    id: 'buses', type: 'circle', source: 'buses',
-    paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 11, 4, 14, 11],
-      'circle-color': ['get', 'color'], 'circle-stroke-color': '#fff',
-      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 13, 1.5],
-    },
-  });
-  map.addLayer({
-    id: 'bus-routes', type: 'symbol', source: 'buses', minzoom: 13,
-    layout: {
-      'text-field': ['get', 'route'], 'text-font': FONT, 'text-size': 10,
-      'text-allow-overlap': true, 'text-ignore-placement': true,
-    },
-    paint: { 'text-color': '#fff' },
-  });
-  // Hollow rings mark trains as estimates; solid dots are GPS reports.
-  map.addLayer({
-    id: 'trains', type: 'circle', source: 'trains',
-    paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 11, 6, 14, 9],
-      'circle-color': '#fff', 'circle-stroke-color': ['get', 'color'],
-      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 11, 3.5, 14, 5],
-    },
-  });
-
-  const picture = (id: string, source: string, size: unknown[]): SymbolLayerSpecification => ({
-    id, type: 'symbol', source, minzoom: PICTURES_FROM_ZOOM,
-    layout: {
-      visibility: 'none',
-      'icon-image': [
-        'step', ['zoom'],
-        ['concat', ['get', 'picture'], '-small'],
-        LARGE_FROM_ZOOM, ['concat', ['get', 'picture'], '-large'],
-      ],
-      'icon-size': size as ExpressionSpecification,
-      'icon-rotate': ['get', 'tilt'],
-      'icon-rotation-alignment': 'map',
-      'icon-allow-overlap': true, 'icon-ignore-placement': true,
-    },
-  });
-  map.addLayer(picture('bus-pictures', 'buses', BUS_SIZE));
-  map.addLayer({
-    id: 'bus-picture-routes', type: 'symbol', source: 'buses', minzoom: 13,
-    layout: {
-      visibility: 'none',
-      'text-field': ['get', 'route'], 'text-font': FONT,
-      'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 17, 14],
-      'text-anchor': 'bottom', 'text-offset': [0, -0.7],
-      'text-allow-overlap': true, 'text-ignore-placement': true,
-    },
-    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
-  });
-  for (const kind of ['skytrain', 'commuter'] as const) {
-    map.addLayer({
-      ...picture(`${kind}-pictures`, 'trains', TRAIN_SIZE[kind]),
-      filter: ['==', ['get', 'kind'], kind],
-    });
-  }
-}
+const TRAIN_CARS: Record<LineStatus['kind'], ModelKind[]> = {
+  skytrain: ['skytrain', 'skytrain', 'skytrain', 'skytrain'],
+  commuter: ['locomotive', 'coach', 'coach', 'coach', 'coach'],
+};
+const TILT = 55;
+const FREE_MAX_PITCH = 70;
+const GESTURES = [
+  'dragPan', 'scrollZoom', 'touchZoomRotate', 'dragRotate', 'doubleClickZoom', 'touchPitch', 'keyboard', 'boxZoom',
+] as const;
 
 const points = <T,>(
   items: T[],
@@ -162,132 +62,188 @@ const points = <T,>(
   }),
 });
 
-/** Points a picture along its heading; a stopped vehicle keeps the way it last faced. */
-function facing(headings: Map<string, number>, id: string, heading: number | null, image: string) {
-  if (heading !== null) headings.set(id, heading);
-  const { side, rotate } = orient(headings.get(id) ?? 90);
-  return { picture: `${image}-${side}`, tilt: rotate };
-}
-
-function busFeature({ item, lon, lat, heading }: Placed<Bus>, headings: Map<string, number>) {
-  const bearing = heading ?? item.bearing;
-  return {
-    lon, lat,
-    properties: {
-      id: item.id,
-      route: item.route,
-      color: SYSTEM_COLORS[item.system],
-      ...facing(headings, item.id, bearing, busImage(item.system)),
-      ...(bearing === null ? {} : { bearing }),
-    },
-  };
-}
-
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const metresPerPixel = (zoom: number) => (78_271 * Math.cos((49.2 * Math.PI) / 180)) / 2 ** zoom;
 
 /** Redraw about when a vehicle has moved half a pixel, so a zoomed-out map costs little. */
-function frameInterval(map: MapLibre): number {
-  if (reducedMotion()) return 5000;
-  const metresPerPixel = (78_271 * Math.cos((49.2 * Math.PI) / 180)) / 2 ** map.getZoom();
-  return Math.min(1000, Math.max(66, (metresPerPixel / 2 / 12) * 1000));
-}
+const frameInterval = (map: MapLibre) =>
+  reducedMotion() ? 5000 : Math.min(1000, Math.max(66, (metresPerPixel(map.getZoom()) / 2 / 12) * 1000));
 
-function goTo(map: MapLibre, id: AreaId) {
+function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
   const wide = window.innerWidth > 720;
-  const padding = wide
-    ? { left: 330, top: 20, right: 20, bottom: 20 }
-    : { left: 10, top: 110, right: 10, bottom: 30 };
-  const area = AREAS[id];
-  if ('bounds' in area) map.fitBounds(area.bounds, { padding, duration: reducedMotion() ? 0 : 1500 });
-  else map.flyTo({ center: area.center, zoom: area.zoom, padding: { left: 0, top: 0, right: 0, bottom: 0 }, offset: wide ? [155, 0] : [0, 30], duration: reducedMotion() ? 0 : 1500 });
-}
-
-function popupContent(title: string, rows: [string, string | null][]): HTMLElement {
-  const root = document.createElement('div');
-  const heading = document.createElement('h2');
-  heading.textContent = title;
-  const list = document.createElement('dl');
-  for (const [label, value] of rows) {
-    if (!value) continue;
-    const dt = document.createElement('dt');
-    const dd = document.createElement('dd');
-    dt.textContent = label;
-    dd.textContent = value;
-    list.append(dt, dd);
+  const duration = reducedMotion() ? 0 : 1500;
+  const { close, view } = areaOf(id);
+  if ('bounds' in view) {
+    const padding = wide
+      ? { left: 330, top: 20, right: 20, bottom: 20 }
+      : { left: 10, top: 110, right: 10, bottom: 90 };
+    map.fitBounds(view.bounds, { padding, duration, pitch: 0, bearing: 0 });
+    return;
   }
-  root.append(heading, list);
-  return root;
+  const near = markers === '3d' && close;
+  map.flyTo({
+    ...(near || view), pitch: near ? TILT : 0, bearing: near ? 30 : 0, duration,
+    offset: wide ? [155, 0] : [0, 20],
+  });
 }
 
-function busPopup(bus: Bus): HTMLElement {
-  const age = Math.max(0, Math.round(Date.now() / 1000 - bus.reportedAt));
-  return popupContent([bus.route, bus.headsign || bus.routeName].filter(Boolean).join(' ') || 'Route unknown', [
-    ['Operator', SYSTEM_NAMES[bus.system]],
-    ['Next stop', bus.nextStop],
-    ['Speed', bus.speedKmh === null ? null : `${bus.speedKmh} km/h`],
-    ['Seats', bus.occupancy],
-    ['GPS report', age < 90 ? `${age} s ago` : `${Math.round(age / 60)} min ago`],
-  ]);
-}
-
-function trainPopup(train: Train, lines: LineStatus[]): HTMLElement {
-  return popupContent(`To ${train.headsign}`, [
-    ['Line', lines.find((l) => l.id === train.lineId)?.name ?? null],
-    ['Next station', train.nextStation],
-    ['Scheduled', formatPacificTime(train.nextArrival)],
-    ['Position', 'Estimated from the timetable'],
-  ]);
-}
-
-export function MapView({ buses, trains, lines, hiddenLines, network, area, markers }: Props) {
+export function MapView(props: Props) {
+  const { buses, trains, lines, hiddenLines, network, area, markers, ride, camera, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
-  const [selection, setSelection] = useState<Selection>(null);
+  const [selection, setSelection] = useState<VehicleRef | null>(null);
   const popup = useRef<Popup | null>(null);
   const busFleet = useRef(new Fleet<Bus>());
   const trainFleet = useRef(new Fleet<Train>());
-  const selected = useRef<Selection>(null);
-  const lineById = useRef(new Map<string, LineStatus>());
   const headings = useRef(new Map<string, number>());
-  selected.current = selection;
+  const lineById = useRef(new Map<string, LineStatus>());
   lineById.current = new Map(lines.map((l) => [l.id, l]));
+  /** The latest props and state, for the animation loop and map events. */
+  const live = useRef({ ...props, selection });
+  live.current = { ...props, selection };
+
+  const find = ({ kind, id }: VehicleRef, now: number): Placed<Bus | Train> | undefined =>
+    (kind === 'bus' ? busFleet : trainFleet).current.find(id, now);
+
+  /** Which way a vehicle faces; a stopped one keeps the way it last faced. */
+  const facing = (p: Placed<Bus | Train>): number => {
+    const { item } = p;
+    let heading = p.heading ?? ('bearing' in item ? item.bearing : null);
+    if (heading === null && !headings.current.has(item.id) && item.path.length > 3) {
+      // Not moved yet: look where the route goes next.
+      const n = item.path.length;
+      heading = headingBetween(p.lon, p.lat, item.path[n - 2]!, item.path[n - 1]!);
+    }
+    if (heading !== null) headings.current.set(item.id, heading);
+    return headings.current.get(item.id) ?? 90;
+  };
+
+  /** Points at distances behind the front of a vehicle, on the track it came along. */
+  const pointsBehind = (p: Placed<Bus | Train>, metres: number[]) => {
+    const { item, seconds, shiftLon, shiftLat } = p;
+    const path = item.path.length >= 3 ? item.path : [0, item.lon, item.lat];
+    return trailing(path, seconds, metres, facing(p)).map((at) => ({ lon: at.lon + shiftLon, lat: at.lat + shiftLat }));
+  };
+
+  const carsOf = (p: Placed<Bus | Train>, scale: number): Car[] => {
+    const { item } = p;
+    const line = 'lineId' in item ? lineById.current.get(item.lineId) : undefined;
+    if ('lineId' in item && !line) return [];
+    const kinds: ModelKind[] = line ? TRAIN_CARS[line.kind] : ['bus'];
+    const color = line ? lineColor(line.color) : SYSTEM_COLORS[(item as Bus).system];
+    let front = 0;
+    // Each car rests on two points near its ends, so trains bend around curves.
+    const rests = kinds.flatMap((kind) => {
+      const length = LENGTHS[kind];
+      const pair = [front + length * 0.15, front + length * 0.85];
+      front += length + COUPLING;
+      return pair.map((metres) => metres * scale);
+    });
+    const at = pointsBehind(p, rests);
+    return kinds.map((kind, i) => {
+      const a = at[i * 2]!;
+      const b = at[i * 2 + 1]!;
+      return {
+        kind, color, scale,
+        front: i === 0, back: i === kinds.length - 1,
+        lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2,
+        heading: headingBetween(b.lon, b.lat, a.lon, a.lat) ?? facing(p),
+      };
+    });
+  };
 
   useEffect(() => {
     let instance: MapLibre;
+    const start = areaOf('vancouver');
+    const near = live.current.markers === '3d';
+    const view = near ? start.close! : (start.view as { center: [number, number]; zoom: number });
     try {
       instance = new MapLibre({
         container: container.current!,
-        style: 'https://tiles.openfreemap.org/styles/positron',
-        center: AREAS.vancouver.center,
-        zoom: AREAS.vancouver.zoom,
+        style: mapStyle,
+        ...view,
+        pitch: near ? TILT : 0,
+        bearing: near ? 30 : 0,
         // Moving labels are redrawn constantly; fading them would make them flicker.
         fadeDuration: 0,
-        maxZoom: 19,
+        maxZoom: 20,
+        maxPitch: FREE_MAX_PITCH,
         maxBounds: [[-125, 48.2], [-120, 50.4]],
+        canvasContextAttributes: { antialias: true },
       });
     } catch {
       setFailed(true);
       return;
     }
-    instance.addControl(new NavigationControl({ visualizePitch: false }), 'top-right');
+    instance.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
+
+    const models = new VehicleLayer(() => {
+      const { markers, ride, camera } = live.current;
+      if (markers !== '3d' && !ride) return [];
+      if (instance.getZoom() < MODELS_FROM_ZOOM) return [];
+      const now = performance.now();
+      // Slightly oversized from a distance, true size up close.
+      const scale = ride ? 1 : Math.min(3, Math.max(1, (22 * metresPerPixel(instance.getZoom())) / 12));
+      const center = instance.getCenter();
+      const near = (p: { lon: number; lat: number }) =>
+        Math.abs(p.lon - center.lng) < 0.035 && Math.abs(p.lat - center.lat) < 0.023;
+      // Trains here often run in tunnels under the street, so don't drive one through the buses above.
+      const train = ride?.kind === 'train' ? trainFleet.current.find(ride.id, now) : undefined;
+      const inTheWay = (p: { item: Bus | Train; lon: number; lat: number }) =>
+        train !== undefined && 'system' in p.item &&
+        Math.hypot((p.lon - train.lon) * 0.65, p.lat - train.lat) * 111_320 < 90;
+      return [...busFleet.current.at(now), ...trainFleet.current.at(now)]
+        .filter((p) => near(p) && !(camera === 'cab' && ride?.id === p.item.id) && !inTheWay(p))
+        .flatMap((p) => carsOf(p, scale));
+    });
+
     instance.on('load', () => {
-      addLayers(instance);
+      addLayers(instance, models);
       setMap(instance);
     });
+
+    /** The vehicle nearest to a point on screen, within easy tapping distance. */
+    const vehicleAt = (x: number, y: number, reach: number): VehicleRef | null => {
+      const now = performance.now();
+      const bounds = instance.getBounds();
+      let best: VehicleRef | null = null;
+      let bestDistance = reach;
+      const check = (kind: VehicleRef['kind'], placed: Placed<Bus | Train>[]) => {
+        for (const p of placed) {
+          if (!bounds.contains([p.lon, p.lat])) continue;
+          const at = instance.project([p.lon, p.lat]);
+          const distance = Math.hypot(at.x - x, at.y - y);
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            best = { kind, id: p.item.id };
+          }
+        }
+      };
+      check('train', trainFleet.current.at(now));
+      check('bus', busFleet.current.at(now));
+      return best;
+    };
     instance.on('click', (e) => {
-      if (!instance.getLayer('trains')) return;
-      // A few pixels of slack, so small dots are easy to tap.
-      const { x, y } = e.point;
-      const hit = instance.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: CLICKABLE })[0];
-      setSelection(
-        hit ? { kind: hit.source === 'trains' ? 'train' : 'bus', id: hit.properties.id } : null,
-      );
+      if (!live.current.ride) setSelection(vehicleAt(e.point.x, e.point.y, 24));
     });
-    for (const layer of CLICKABLE) {
-      instance.on('mouseenter', layer, () => (instance.getCanvas().style.cursor = 'pointer'));
-      instance.on('mouseleave', layer, () => (instance.getCanvas().style.cursor = ''));
-    }
+    instance.on('mousemove', (e) => {
+      const over = !live.current.ride && vehicleAt(e.point.x, e.point.y, 14);
+      instance.getCanvas().style.cursor = over ? 'pointer' : '';
+    });
+
+    // Lean into the city when zooming in to street level, and flatten on the way out.
+    let zoomBefore = instance.getZoom();
+    instance.on('zoomend', () => {
+      const zoom = instance.getZoom();
+      const crossed = (level: number) => (zoomBefore < level) !== (zoom < level);
+      const { markers, ride } = live.current;
+      if (!ride && markers === '3d' && !instance.isMoving()) {
+        if (zoom >= 15.2 && crossed(15.2) && instance.getPitch() < 10) instance.easeTo({ pitch: TILT, duration: 700 });
+        if (zoom < 14 && crossed(14) && instance.getPitch() > 0) instance.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+      }
+      zoomBefore = zoom;
+    });
     return () => instance.remove();
   }, []);
 
@@ -299,7 +255,7 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
       features: network.tracks.filter((t) => visible(t.lineId)).map((t) => ({
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: t.coordinates },
-        properties: { color: t.color },
+        properties: { color: lineColor(t.color) },
       })),
     });
     map.getSource<GeoJSONSource>('stations')?.setData(
@@ -310,14 +266,22 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
     );
   }, [map, network, hiddenLines]);
 
-  // One loop moves both kinds of vehicle and the open popup.
+  // One loop moves the vehicles, their labels, the open popup and the ride camera.
   const redraw = useRef(() => {});
+  const blend = useRef<{ from: CameraState; startedAt: number } | null>(null);
   useEffect(() => {
     if (!map) return;
     let frame = 0;
-    let last = -Infinity;
-    const draw = (now: number) => {
-      last = now;
+    let lastLabels = -Infinity;
+    let lastModels = -Infinity;
+    let lastSpeed = -Infinity;
+    let lastFrame = performance.now();
+    let rideHeading: number | null = null;
+    let rideId: string | null = null;
+
+    const drawLabels = (now: number) => {
+      lastLabels = now;
+      const { ride, selection } = live.current;
       const bounds = map.getBounds();
       const sw = bounds.getSouthWest();
       const ne = bounds.getNorthEast();
@@ -326,34 +290,88 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
       const inView = (p: { lon: number; lat: number }) =>
         p.lon > sw.lng - marginX && p.lon < ne.lng + marginX &&
         p.lat > sw.lat - marginY && p.lat < ne.lat + marginY;
-      const buses = busFleet.current.at(now);
-      const trains = trainFleet.current.at(now);
-      map.getSource<GeoJSONSource>('buses')?.setData(points(buses.filter(inView), (bus) => busFeature(bus, headings.current)));
-      map.getSource<GeoJSONSource>('trains')?.setData(
-        points(trains.filter(inView), ({ item, lon, lat, heading }) => {
-          const line = lineById.current.get(item.lineId);
-          return {
-            lon, lat,
-            properties: {
-              id: item.id,
-              color: line?.color ?? '#666',
-              kind: line?.kind ?? 'skytrain',
-              ...facing(headings.current, item.id, heading, trainImage(item.lineId)),
-            },
-          };
+      const feature = (p: Placed<Bus | Train>, image: string, color: string, extra: Record<string, unknown>) => {
+        const heading = facing(p);
+        const { side, rotate } = orient(heading);
+        return {
+          lon: p.lon, lat: p.lat,
+          properties: {
+            color, facing: heading, picture: `${image}-${side}`, tilt: rotate,
+            riding: ride?.id === p.item.id, ...extra,
+          },
+        };
+      };
+      map.getSource<GeoJSONSource>('buses')?.setData(
+        points(busFleet.current.at(now).filter(inView), (p) => {
+          const bearing = p.heading ?? p.item.bearing;
+          return feature(p, busImage(p.item.system), SYSTEM_COLORS[p.item.system], {
+            route: p.item.route, ...(bearing === null ? {} : { bearing }),
+          });
         }),
       );
-      const s = selected.current;
-      const at = s && (s.kind === 'bus' ? buses : trains).find((v) => v.item.id === s.id);
+      map.getSource<GeoJSONSource>('trains')?.setData(
+        points(trainFleet.current.at(now).filter(inView), (p) => {
+          const line = lineById.current.get(p.item.lineId);
+          return feature(p, trainImage(p.item.lineId), line ? lineColor(line.color) : '#999999', { kind: line?.kind ?? 'skytrain' });
+        }),
+      );
+      const at = selection && find(selection, now);
       if (at) popup.current?.setLngLat([at.lon, at.lat]);
     };
+
+    const follow = (now: number, dt: number) => {
+      const { ride, camera } = live.current;
+      if (!ride) {
+        rideId = null;
+        return;
+      }
+      const p = find(ride, now);
+      if (!p) return;
+      const line = 'lineId' in p.item ? lineById.current.get(p.item.lineId) : undefined;
+      const long = 'lineId' in p.item;
+      const half = !long ? 6 : line?.kind === 'commuter' ? 60 : 34;
+      const [front, middle, rear] = pointsBehind(p, [0, long ? 20 : 8, half]) as [Point, Point, Point];
+      const heading = headingBetween(middle.lon, middle.lat, front.lon, front.lat) ?? facing(p);
+      if (rideId !== ride.id || rideHeading === null) rideHeading = heading;
+      rideId = ride.id;
+      // Ease through corners instead of snapping to each bend in the route.
+      rideHeading += turn(rideHeading, heading) * (1 - Math.exp(-dt / 600));
+      const at = camera === 'cab' ? front : rear;
+      let target = rideCamera(map, camera, { ...at, heading: rideHeading, long }, now);
+      const b = blend.current;
+      if (b) {
+        const f = Math.min(1, (now - b.startedAt) / 1600);
+        const far = Math.abs(b.from.lon - target.lon) + Math.abs(b.from.lat - target.lat) > 0.05;
+        const from = far ? { ...target, zoom: target.zoom - 2, pitch: Math.min(target.pitch, 45) } : b.from;
+        target = mix(from, target, f * f * (3 - 2 * f));
+        if (f === 1) blend.current = null;
+      }
+      map.jumpTo({ center: [target.lon, target.lat], zoom: target.zoom, pitch: target.pitch, bearing: target.bearing });
+      if (now - lastSpeed > 500) {
+        lastSpeed = now;
+        live.current.onRideSpeed(Math.round(along(p.item, p.seconds).metresPerSecond * 3.6));
+      }
+    };
+
     const loop = (now: number) => {
+      const { markers, ride } = live.current;
+      const dt = Math.min(200, now - lastFrame);
+      lastFrame = now;
+      follow(now, dt);
+      const models = (markers === '3d' || ride) && map.getZoom() >= MODELS_FROM_ZOOM;
+      if (models && !ride && now - lastModels >= (reducedMotion() ? 1000 : 32)) {
+        lastModels = now;
+        map.triggerRepaint();
+      }
       const gliding = busFleet.current.gliding(now) || trainFleet.current.gliding(now);
-      if (now - last >= (gliding ? Math.min(100, frameInterval(map)) : frameInterval(map))) draw(now);
+      const interval = frameInterval(map);
+      if (now - lastLabels >= (gliding ? Math.min(100, interval) : interval)) drawLabels(now);
       frame = requestAnimationFrame(loop);
     };
-    redraw.current = () => draw(performance.now());
-    const onMove = () => redraw.current();
+    redraw.current = () => drawLabels(performance.now());
+    const onMove = () => {
+      if (!live.current.ride) redraw.current();
+    };
     map.on('moveend', onMove);
     frame = requestAnimationFrame(loop);
     return () => {
@@ -376,6 +394,7 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
   useEffect(() => {
     if (!map) return;
     for (const system of ['translink', 'bctransit'] as const) {
+      addColorImages(map, SYSTEM_COLORS[system]);
       void addPicture(map, busImage(system), busPictureOf(system));
     }
   }, [map]);
@@ -384,19 +403,22 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
   useEffect(() => {
     if (!map) return;
     for (const line of lineById.current.values()) {
+      addColorImages(map, lineColor(line.color));
       void addPicture(map, trainImage(line.id), trainPictureOf(line));
     }
   }, [map, lineKey]);
 
+  const firstMarkers = useRef(markers);
   useEffect(() => {
     if (!map) return;
-    const show = (ids: string[], visible: boolean) =>
-      ids.forEach((id) => map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none'));
-    show(DOT_DETAIL_LAYERS, markers === 'dots');
-    // Zoomed far out, pictures would be specks, so dots take over there.
-    for (const id of DOT_LAYERS) map.setLayerZoomRange(id, 0, markers === 'dots' ? 24 : PICTURES_FROM_ZOOM);
-    show(PICTURE_LAYERS, markers === 'pictures');
-  }, [map, markers]);
+    // Riding always happens in 3D.
+    showMarkers(map, ride ? '3d' : markers);
+    if (firstMarkers.current !== markers) {
+      firstMarkers.current = markers;
+      const tilted = markers === '3d' && map.getZoom() >= MODELS_FROM_ZOOM;
+      map.easeTo({ pitch: tilted ? TILT : 0, ...(tilted ? {} : { bearing: 0 }), duration: reducedMotion() ? 0 : 600 });
+    }
+  }, [map, markers, ride]);
 
   // Forget vehicles that have left, so an all-day tab doesn't collect them.
   useEffect(() => {
@@ -406,12 +428,104 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
 
   const firstArea = useRef(area);
   useEffect(() => {
-    if (map && area !== firstArea.current) goTo(map, area.id);
+    if (map && area !== firstArea.current) goTo(map, area.id, live.current.markers);
   }, [map, area]);
+
+  // Ride whatever is moving nearest to the middle of the map.
+  useEffect(() => {
+    if (!map || rideRequest === 0) return;
+    const now = performance.now();
+    const center = map.getCenter();
+    let best: VehicleRef | null = null;
+    let bestDistance = Infinity;
+    const check = (kind: VehicleRef['kind'], placed: Placed<Bus | Train>[]) => {
+      for (const p of placed) {
+        if (along(p.item, p.seconds).metresPerSecond < 1) continue;
+        const distance = Math.hypot((p.lon - center.lng) * 0.65, p.lat - center.lat);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = { kind, id: p.item.id };
+        }
+      }
+    };
+    check('train', trainFleet.current.at(now));
+    check('bus', busFleet.current.at(now));
+    if (best) live.current.onRide(best);
+  }, [map, rideRequest]);
+
+  // Entering and leaving a ride.
+  const riding = ride !== null;
+  useEffect(() => {
+    if (!map || !riding) return;
+    setSelection(null);
+    map.stop();
+    map.setMaxZoom(22);
+    map.setMaxPitch(85);
+    for (const gesture of GESTURES) map[gesture].disable();
+    return () => {
+      for (const gesture of GESTURES) map[gesture].enable();
+      const { lng, lat } = map.getCenter();
+      map.setMaxPitch(FREE_MAX_PITCH);
+      map.setMaxZoom(20);
+      map.easeTo({ center: [lng, lat], zoom: 16.5, pitch: TILT, duration: reducedMotion() ? 0 : 1000 });
+    };
+  }, [map, riding]);
+
+  useEffect(() => {
+    if (map && ride) {
+      blend.current = reducedMotion() ? null : { from: currentCamera(map), startedAt: performance.now() };
+    }
+  }, [map, ride, camera]);
+
+  // From the drone, see through towers that would hide the vehicle.
+  const seeThrough = riding && camera === 'drone';
+  useEffect(() => {
+    map?.setPaintProperty(BUILDINGS, 'fill-extrusion-opacity', seeThrough ? 0.45 : 1);
+  }, [map, seeThrough]);
+
+  // Street names lie flat on the road and smear when seen from low down.
+  const low = riding && (camera === 'cab' || camera === 'behind');
+  useEffect(() => {
+    map?.setLayoutProperty('street-names', 'visibility', low ? 'none' : 'visible');
+  }, [map, low]);
+
+  useEffect(() => {
+    if (!ride) return;
+    const list: { id: string }[] = ride.kind === 'bus' ? buses : trains;
+    if (!list.some((v) => v.id === ride.id)) live.current.onRideEnded();
+  }, [ride, buses, trains]);
+
+  // Light up the whole route of the vehicle that is selected or ridden.
+  const focus = ride ?? selection;
+  const focused = focus && (focus.kind === 'bus' ? buses : trains).find((v) => v.id === focus.id);
+  const routeColor = !focused ? null
+    : 'system' in focused ? SYSTEM_COLORS[focused.system]
+    : lineColor(lines.find((l) => l.id === focused.lineId)?.color ?? '#999999');
+  const trip = focused ? `${focused.id}|${focused.headsign}` : null;
+  useEffect(() => {
+    if (!map || !trip || !routeColor) return;
+    const controller = new AbortController();
+    const source = () => map.getSource<GeoJSONSource>('route');
+    fetch(`/api/shape?id=${encodeURIComponent(trip.split('|')[0]!)}`, { signal: controller.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<ShapeResponse>) : null))
+      .then((shape) => {
+        if (!shape || controller.signal.aborted) return;
+        source()?.setData({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: shape.coordinates },
+          properties: { color: routeColor },
+        });
+      })
+      .catch(() => {}); // The route line is a bonus; the vehicle still shows without it.
+    return () => {
+      controller.abort();
+      if (map.style) source()?.setData(EMPTY);
+    };
+  }, [map, trip, routeColor]);
 
   useEffect(() => {
     if (!map || !selection) return;
-    const instance = new Popup({ closeOnClick: false, offset: 14, maxWidth: '280px' });
+    const instance = new Popup({ closeOnClick: false, offset: 18, maxWidth: '280px' });
     const close = () => setSelection(null);
     instance.on('close', close);
     popup.current = instance;
@@ -430,10 +544,14 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
       setSelection(null);
       return;
     }
+    const start = () => live.current.onRide(selection);
     popup.current.setDOMContent(
-      selection.kind === 'bus' ? busPopup(vehicle as Bus) : trainPopup(vehicle as Train, lines),
+      selection.kind === 'bus' ? busPopup(vehicle as Bus, start) : trainPopup(vehicle as Train, lines, start),
     );
-    if (!popup.current.isOpen()) popup.current.setLngLat([vehicle.lon, vehicle.lat]).addTo(map);
+    if (!popup.current.isOpen()) {
+      const at = find(selection, performance.now());
+      popup.current.setLngLat(at ? [at.lon, at.lat] : [vehicle.lon, vehicle.lat]).addTo(map);
+    }
   }, [map, selection, buses, trains, lines]);
 
   return (
@@ -443,3 +561,5 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area, mark
     </>
   );
 }
+
+type Point = ReturnType<typeof offset>;

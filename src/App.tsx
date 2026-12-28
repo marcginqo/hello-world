@@ -4,19 +4,23 @@ import type {
   BusesResponse, BusSystem, LineStatus, NetworkResponse, SourceStatus, TrainsResponse,
 } from '../shared/types.ts';
 import { AREAS, type AreaId } from './areas.ts';
-import { MapView } from './MapView.tsx';
-import { SYSTEM_AREAS, SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
+import type { CameraMode } from './camera.ts';
+import { MapView, type VehicleRef } from './MapView.tsx';
+import { RideCard } from './RideCard.tsx';
+import { lineColor, SYSTEM_AREAS, SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
 import { usePolling } from './usePolling.ts';
 import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './vehicles.ts';
 
-const MARKERS_KEY = 'markers';
+const MARKERS_KEY = 'vehicle-style';
+const STYLES: Record<MarkerStyle, string> = { '3d': '3D', pictures: 'Pictures', dots: 'Dots' };
 
 function useMarkers() {
   const [markers, setMarkers] = useState<MarkerStyle>(() => {
     try {
-      return localStorage.getItem(MARKERS_KEY) === 'dots' ? 'dots' : 'pictures';
+      const saved = localStorage.getItem(MARKERS_KEY);
+      return saved && saved in STYLES ? (saved as MarkerStyle) : '3d';
     } catch {
-      return 'pictures';
+      return '3d';
     }
   });
   useEffect(() => {
@@ -75,6 +79,11 @@ export function App() {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
   const [markers, setMarkers] = useMarkers();
+  const [ride, setRide] = useState<VehicleRef | null>(null);
+  const [camera, setCamera] = useState<CameraMode>('behind');
+  const [rideRequest, setRideRequest] = useState(0);
+  const [speed, setSpeed] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
   const [route, setRoute] = useState('');
   const [open, setOpen] = useState(() => window.innerWidth > 720);
 
@@ -92,6 +101,14 @@ export function App() {
   );
   const lines = useMemo(() => trainData?.lines ?? [], [trainData]);
 
+  const rideVehicle = ride && (ride.kind === 'bus' ? buses : trains).find((v) => v.id === ride.id);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   const toggle = (id: string) =>
     setHidden((previous) => {
       const next = new Set(previous);
@@ -102,9 +119,28 @@ export function App() {
   const count = (system: BusSystem) => busData?.buses.filter((b) => b.system === system).length ?? 0;
 
   return (
-    <main>
-      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers} />
-      <section className="panel" aria-label="Vehicles shown">
+    <main className={ride ? 'riding' : undefined}>
+      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers}
+        ride={ride} camera={camera} rideRequest={rideRequest}
+        onRide={setRide} onRideSpeed={setSpeed}
+        onRideEnded={() => {
+          setRide(null);
+          setNotice('That trip has ended.');
+        }}
+      />
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {ride && rideVehicle && (
+        <RideCard
+          vehicle={rideVehicle} line={'lineId' in rideVehicle ? lines.find((l) => l.id === rideVehicle.lineId) : undefined}
+          speed={speed} camera={camera} onCamera={setCamera} onLeave={() => setRide(null)}
+        />
+      )}
+      {!ride && (
+        <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
+          Ride along
+        </button>
+      )}
+      <section className="panel" aria-label="Vehicles shown" hidden={ride !== null}>
         <header>
           <h1>Transit live</h1>
           <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -120,16 +156,16 @@ export function App() {
           <p className="alert" role="status">Can't reach the server. Retrying.</p>
         )}
         {open && (
-          <div className={markers === 'pictures' ? 'panel-body with-pictures' : 'panel-body'}>
-            <fieldset className="switch">
-              <legend>Show vehicles as</legend>
-              {(['pictures', 'dots'] as const).map((style) => (
+          <div className={markers === 'dots' ? 'panel-body' : 'panel-body with-pictures'}>
+            <fieldset className="switch segments">
+              <legend>Vehicles</legend>
+              {(Object.keys(STYLES) as MarkerStyle[]).map((style) => (
                 <label key={style}>
                   <input
                     type="radio" name="markers" value={style}
                     checked={markers === style} onChange={() => setMarkers(style)}
                   />
-                  <span>{style === 'pictures' ? 'Pictures' : 'Dots'}</span>
+                  <span>{STYLES[style]}</span>
                 </label>
               ))}
             </fieldset>
@@ -177,7 +213,7 @@ export function App() {
                   <label>
                     <input type="checkbox" checked={!hidden.has(line.id)} onChange={() => toggle(line.id)} />
                     {markers === 'dots'
-                      ? <span className="ring" style={{ borderColor: line.color }} />
+                      ? <span className="ring" style={{ borderColor: lineColor(line.color) }} />
                       : <img className="picture" src={pictureUrl(trainPictureOf(line))} alt="" />}
                     <span className="name">{line.name}</span>
                     <span className="count">{line.running}</span>

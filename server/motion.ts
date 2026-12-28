@@ -44,6 +44,11 @@ function interpolate(xs: number[], ys: number[], x: number): number {
 export const distanceAt = (s: Schedule, time: number) => interpolate(s.times, s.distances, time);
 export const timeAt = (s: Schedule, distance: number) => interpolate(s.distances, s.times, distance);
 
+export function locate(shape: Shape, schedule: Schedule, time: number) {
+  const d = distanceAt(schedule, time);
+  return { lon: interpolate(shape.distances, shape.lons, d), lat: interpolate(shape.distances, shape.lats, d) };
+}
+
 /**
  * Some feeds round to the minute, giving several stops the same time. Keeping
  * the first of each group spreads the travel out instead of making it jump.
@@ -97,8 +102,8 @@ export function pathBetween(shape: Shape, schedule: Schedule, start: number, end
     path.push(Math.round((time - start) * 10) / 10, Math.round(lon * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6);
   };
   const addAt = (time: number) => {
-    const d = distanceAt(schedule, time);
-    add(time, interpolate(shape.distances, shape.lons, d), interpolate(shape.distances, shape.lats, d), true);
+    const { lon, lat } = locate(shape, schedule, time);
+    add(time, lon, lat, true);
   };
 
   addAt(start);
@@ -121,3 +126,29 @@ export function pathBetween(shape: Shape, schedule: Schedule, start: number, end
   if (end > start) addAt(end);
   return path;
 }
+
+/**
+ * Like pathBetween, but with the stretch just travelled in front of it, at
+ * negative times. `wait` holds the vehicle in place before it moves on.
+ */
+export function pathWithTail(
+  shape: Shape,
+  schedule: Schedule,
+  start: number,
+  end: number,
+  tail: number,
+  wait = 0,
+): Path {
+  const tailStart = Math.max(schedule.times[0]!, start - tail);
+  const ahead = pathBetween(shape, schedule, start, end);
+  for (let i = 0; i < ahead.length; i += 3) ahead[i] = ahead[i]! + wait;
+  if (tailStart >= start) return ahead;
+  const behind = pathBetween(shape, schedule, tailStart, start);
+  for (let i = 0; i < behind.length; i += 3) {
+    behind[i] = Math.round((behind[i]! - (start - tailStart)) * 10) / 10;
+  }
+  return [...behind.slice(0, wait > 0 ? undefined : -3), ...ahead];
+}
+
+export const shapeCoordinates = (shape: Shape) =>
+  shape.lons.map((lon, i): [number, number] => [lon, shape.lats[i]!]);
