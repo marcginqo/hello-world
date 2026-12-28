@@ -7,6 +7,27 @@ import { AREAS, type AreaId } from './areas.ts';
 import { MapView } from './MapView.tsx';
 import { SYSTEM_AREAS, SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
 import { usePolling } from './usePolling.ts';
+import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './vehicles.ts';
+
+const MARKERS_KEY = 'markers';
+
+function useMarkers() {
+  const [markers, setMarkers] = useState<MarkerStyle>(() => {
+    try {
+      return localStorage.getItem(MARKERS_KEY) === 'dots' ? 'dots' : 'pictures';
+    } catch {
+      return 'pictures';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(MARKERS_KEY, markers);
+    } catch {
+      // Private browsing can block storage; the choice then lasts for this visit.
+    }
+  }, [markers]);
+  return [markers, setMarkers] as const;
+}
 
 const SYSTEMS: BusSystem[] = ['translink', 'bctransit'];
 
@@ -53,6 +74,7 @@ export function App() {
   const network = useNetwork(trainData?.ready ?? false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
+  const [markers, setMarkers] = useMarkers();
   const [route, setRoute] = useState('');
   const [open, setOpen] = useState(() => window.innerWidth > 720);
 
@@ -81,7 +103,7 @@ export function App() {
 
   return (
     <main>
-      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} />
+      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers} />
       <section className="panel" aria-label="Vehicles shown">
         <header>
           <h1>Transit live</h1>
@@ -98,7 +120,19 @@ export function App() {
           <p className="alert" role="status">Can't reach the server. Retrying.</p>
         )}
         {open && (
-          <div className="panel-body">
+          <div className={markers === 'pictures' ? 'panel-body with-pictures' : 'panel-body'}>
+            <fieldset className="switch">
+              <legend>Show vehicles as</legend>
+              {(['pictures', 'dots'] as const).map((style) => (
+                <label key={style}>
+                  <input
+                    type="radio" name="markers" value={style}
+                    checked={markers === style} onChange={() => setMarkers(style)}
+                  />
+                  <span>{style === 'pictures' ? 'Pictures' : 'Dots'}</span>
+                </label>
+              ))}
+            </fieldset>
             <h2>Buses</h2>
             <p className="note">Between GPS reports, buses move along their route at timetable pace.</p>
             <ul>
@@ -108,7 +142,9 @@ export function App() {
                   <li key={system}>
                     <label>
                       <input type="checkbox" checked={!hidden.has(system)} onChange={() => toggle(system)} />
-                      <span className="dot" style={{ background: SYSTEM_COLORS[system] }} />
+                      {markers === 'dots'
+                        ? <span className="dot" style={{ background: SYSTEM_COLORS[system] }} />
+                        : <img className="picture" src={pictureUrl(busPictureOf(system))} alt="" />}
                       <span className="name">{SYSTEM_AREAS[system]}</span>
                       <span className="count">{count(system)}</span>
                     </label>
@@ -140,7 +176,9 @@ export function App() {
                 <li key={line.id}>
                   <label>
                     <input type="checkbox" checked={!hidden.has(line.id)} onChange={() => toggle(line.id)} />
-                    <span className="ring" style={{ borderColor: line.color }} />
+                    {markers === 'dots'
+                      ? <span className="ring" style={{ borderColor: line.color }} />
+                      : <img className="picture" src={pictureUrl(trainPictureOf(line))} alt="" />}
                     <span className="name">{line.name}</span>
                     <span className="count">{line.running}</span>
                   </label>

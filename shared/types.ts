@@ -58,6 +58,7 @@ export interface Train {
 export interface LineStatus {
   id: string;
   name: string;
+  kind: 'skytrain' | 'commuter';
   color: string;
   running: number;
   /** Epoch seconds of the next scheduled departure from a first station. */

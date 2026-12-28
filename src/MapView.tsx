@@ -1,5 +1,5 @@
 import type { FeatureCollection, Point as GeoPoint } from 'geojson';
-import { GeoJSONSource, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
+import { type ExpressionSpecification, GeoJSONSource, type SymbolLayerSpecification, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef, useState } from 'react';
 import type { Bus, LineStatus, NetworkResponse, Train } from '../shared/types.ts';
@@ -7,6 +7,10 @@ import { formatPacificTime } from '../shared/time.ts';
 import { Fleet, type Placed } from './animate.ts';
 import { AREAS, type AreaId } from './areas.ts';
 import { SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
+import {
+  addPicture, busImage, busPictureOf, BUS_SIZE, LARGE_FROM_ZOOM, orient, PICTURES_FROM_ZOOM, trainImage, trainPictureOf, TRAIN_SIZE,
+  type MarkerStyle,
+} from './vehicles.ts';
 
 setWorkerUrl(workerUrl);
 
@@ -21,7 +25,13 @@ interface Props {
   network: NetworkResponse | null;
   /** A new object each time an area is chosen, so choosing it again works. */
   area: { id: AreaId };
+  markers: MarkerStyle;
 }
+
+const DOT_LAYERS = ['buses', 'trains'];
+const DOT_DETAIL_LAYERS = ['bus-arrows', 'bus-routes'];
+const PICTURE_LAYERS = ['bus-pictures', 'bus-picture-routes', 'skytrain-pictures', 'commuter-pictures'];
+const CLICKABLE = ['buses', 'trains', 'bus-pictures', 'skytrain-pictures', 'commuter-pictures'];
 
 type Selection = { kind: 'bus' | 'train'; id: string } | null;
 
@@ -105,6 +115,40 @@ function addLayers(map: MapLibre) {
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 11, 3.5, 14, 5],
     },
   });
+
+  const picture = (id: string, source: string, size: unknown[]): SymbolLayerSpecification => ({
+    id, type: 'symbol', source, minzoom: PICTURES_FROM_ZOOM,
+    layout: {
+      visibility: 'none',
+      'icon-image': [
+        'step', ['zoom'],
+        ['concat', ['get', 'picture'], '-small'],
+        LARGE_FROM_ZOOM, ['concat', ['get', 'picture'], '-large'],
+      ],
+      'icon-size': size as ExpressionSpecification,
+      'icon-rotate': ['get', 'tilt'],
+      'icon-rotation-alignment': 'map',
+      'icon-allow-overlap': true, 'icon-ignore-placement': true,
+    },
+  });
+  map.addLayer(picture('bus-pictures', 'buses', BUS_SIZE));
+  map.addLayer({
+    id: 'bus-picture-routes', type: 'symbol', source: 'buses', minzoom: 13,
+    layout: {
+      visibility: 'none',
+      'text-field': ['get', 'route'], 'text-font': FONT,
+      'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 17, 14],
+      'text-anchor': 'bottom', 'text-offset': [0, -0.7],
+      'text-allow-overlap': true, 'text-ignore-placement': true,
+    },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
+  for (const kind of ['skytrain', 'commuter'] as const) {
+    map.addLayer({
+      ...picture(`${kind}-pictures`, 'trains', TRAIN_SIZE[kind]),
+      filter: ['==', ['get', 'kind'], kind],
+    });
+  }
 }
 
 const points = <T,>(
@@ -118,7 +162,14 @@ const points = <T,>(
   }),
 });
 
-function busFeature({ item, lon, lat, heading }: Placed<Bus>) {
+/** Points a picture along its heading; a stopped vehicle keeps the way it last faced. */
+function facing(headings: Map<string, number>, id: string, heading: number | null, image: string) {
+  if (heading !== null) headings.set(id, heading);
+  const { side, rotate } = orient(headings.get(id) ?? 90);
+  return { picture: `${image}-${side}`, tilt: rotate };
+}
+
+function busFeature({ item, lon, lat, heading }: Placed<Bus>, headings: Map<string, number>) {
   const bearing = heading ?? item.bearing;
   return {
     lon, lat,
@@ -126,6 +177,7 @@ function busFeature({ item, lon, lat, heading }: Placed<Bus>) {
       id: item.id,
       route: item.route,
       color: SYSTEM_COLORS[item.system],
+      ...facing(headings, item.id, bearing, busImage(item.system)),
       ...(bearing === null ? {} : { bearing }),
     },
   };
@@ -187,7 +239,7 @@ function trainPopup(train: Train, lines: LineStatus[]): HTMLElement {
   ]);
 }
 
-export function MapView({ buses, trains, lines, hiddenLines, network, area }: Props) {
+export function MapView({ buses, trains, lines, hiddenLines, network, area, markers }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -196,9 +248,10 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area }: Pr
   const busFleet = useRef(new Fleet<Bus>());
   const trainFleet = useRef(new Fleet<Train>());
   const selected = useRef<Selection>(null);
-  const colors = useRef(new Map<string, string>());
+  const lineById = useRef(new Map<string, LineStatus>());
+  const headings = useRef(new Map<string, number>());
   selected.current = selection;
-  colors.current = new Map(lines.map((l) => [l.id, l.color]));
+  lineById.current = new Map(lines.map((l) => [l.id, l]));
 
   useEffect(() => {
     let instance: MapLibre;
@@ -210,6 +263,7 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area }: Pr
         zoom: AREAS.vancouver.zoom,
         // Moving labels are redrawn constantly; fading them would make them flicker.
         fadeDuration: 0,
+        maxZoom: 19,
         maxBounds: [[-125, 48.2], [-120, 50.4]],
       });
     } catch {
@@ -221,17 +275,16 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area }: Pr
       addLayers(instance);
       setMap(instance);
     });
-    const layers = ['trains', 'buses'];
     instance.on('click', (e) => {
       if (!instance.getLayer('trains')) return;
       // A few pixels of slack, so small dots are easy to tap.
       const { x, y } = e.point;
-      const hit = instance.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers })[0];
+      const hit = instance.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: CLICKABLE })[0];
       setSelection(
-        hit ? { kind: hit.layer.id === 'trains' ? 'train' : 'bus', id: hit.properties.id } : null,
+        hit ? { kind: hit.source === 'trains' ? 'train' : 'bus', id: hit.properties.id } : null,
       );
     });
-    for (const layer of layers) {
+    for (const layer of CLICKABLE) {
       instance.on('mouseenter', layer, () => (instance.getCanvas().style.cursor = 'pointer'));
       instance.on('mouseleave', layer, () => (instance.getCanvas().style.cursor = ''));
     }
@@ -275,12 +328,20 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area }: Pr
         p.lat > sw.lat - marginY && p.lat < ne.lat + marginY;
       const buses = busFleet.current.at(now);
       const trains = trainFleet.current.at(now);
-      map.getSource<GeoJSONSource>('buses')?.setData(points(buses.filter(inView), busFeature));
+      map.getSource<GeoJSONSource>('buses')?.setData(points(buses.filter(inView), (bus) => busFeature(bus, headings.current)));
       map.getSource<GeoJSONSource>('trains')?.setData(
-        points(trains.filter(inView), ({ item, lon, lat }) => ({
-          lon, lat,
-          properties: { id: item.id, color: colors.current.get(item.lineId) ?? '#666' },
-        })),
+        points(trains.filter(inView), ({ item, lon, lat, heading }) => {
+          const line = lineById.current.get(item.lineId);
+          return {
+            lon, lat,
+            properties: {
+              id: item.id,
+              color: line?.color ?? '#666',
+              kind: line?.kind ?? 'skytrain',
+              ...facing(headings.current, item.id, heading, trainImage(item.lineId)),
+            },
+          };
+        }),
       );
       const s = selected.current;
       const at = s && (s.kind === 'bus' ? buses : trains).find((v) => v.item.id === s.id);
@@ -311,6 +372,37 @@ export function MapView({ buses, trains, lines, hiddenLines, network, area }: Pr
     trainFleet.current.update(trains, performance.now(), reducedMotion() ? 0 : 3000);
     redraw.current();
   }, [trains]);
+
+  useEffect(() => {
+    if (!map) return;
+    for (const system of ['translink', 'bctransit'] as const) {
+      void addPicture(map, busImage(system), busPictureOf(system));
+    }
+  }, [map]);
+
+  const lineKey = lines.map((l) => l.id).join();
+  useEffect(() => {
+    if (!map) return;
+    for (const line of lineById.current.values()) {
+      void addPicture(map, trainImage(line.id), trainPictureOf(line));
+    }
+  }, [map, lineKey]);
+
+  useEffect(() => {
+    if (!map) return;
+    const show = (ids: string[], visible: boolean) =>
+      ids.forEach((id) => map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none'));
+    show(DOT_DETAIL_LAYERS, markers === 'dots');
+    // Zoomed far out, pictures would be specks, so dots take over there.
+    for (const id of DOT_LAYERS) map.setLayerZoomRange(id, 0, markers === 'dots' ? 24 : PICTURES_FROM_ZOOM);
+    show(PICTURE_LAYERS, markers === 'pictures');
+  }, [map, markers]);
+
+  // Forget vehicles that have left, so an all-day tab doesn't collect them.
+  useEffect(() => {
+    const present = new Set([...buses, ...trains].map((v) => v.id));
+    for (const id of headings.current.keys()) if (!present.has(id)) headings.current.delete(id);
+  }, [buses, trains]);
 
   const firstArea = useRef(area);
   useEffect(() => {

@@ -9,13 +9,15 @@ A React map of buses, SkyTrain and West Coast Express across Metro Vancouver and
 
 | On the map | Source | Positions |
 |---|---|---|
-| Metro Vancouver buses | TransLink GTFS-Realtime V3 (needs a free key) | Live GPS, solid dots |
-| Fraser Valley buses | BC Transit GTFS-Realtime (no key) | Live GPS, solid dots |
-| SkyTrain, West Coast Express | TransLink timetable | Estimated, hollow rings |
+| Metro Vancouver buses | TransLink GTFS-Realtime V3 (needs a free key) | Live GPS |
+| Fraser Valley buses | BC Transit GTFS-Realtime (no key) | Live GPS |
+| SkyTrain, West Coast Express | TransLink timetable | Estimated |
 
 No public live feed for the trains was found, so they are placed along the track by the timetable. Delays and disruptions don't show.
 
 Buses report their position every so often. Between reports they move along their route at timetable pace, and each new report corrects them. A bus stops moving four minutes after its last report, and one that is off its route stays where it reported.
+
+Vehicles show as pictures or as dots; the switch is at the top of the list. In dots view, solid dots are GPS reports and hollow rings are estimates. Pictures grow with the zoom, turn into dots when zoomed far out, and are to scale once zoomed in to street level.
 
 ### Run it
 

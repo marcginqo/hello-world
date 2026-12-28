@@ -93,6 +93,7 @@ export class RailTimetable {
     return this.lines().map((route) => ({
       id: route.id,
       name: route.longName,
+      kind: route.type === 2 ? 'commuter' : 'skytrain',
       color: route.color,
       running: trains.filter((t) => t.lineId === route.id).length,
       nextDeparture: this.nextDeparture(route.id, now),
