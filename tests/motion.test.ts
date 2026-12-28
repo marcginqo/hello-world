@@ -30,9 +30,9 @@ describe('paths', () => {
 describe('predicting buses', () => {
   const NOW = 1_798_484_000;
   const bus = (extra: Partial<TrackedBus['placement'] & object> = {}): TrackedBus => ({
-    id: 'b', system: 'translink', route: '1', routeName: '', headsign: '', lat: 49, lon: -122.995,
+    id: 'b', system: 'translink', tripId: 't', route: '1', routeName: '', headsign: '', lat: 49, lon: -122.995,
     bearing: null, speedKmh: null, nextStop: null, occupancy: null, reportedAt: NOW - 50,
-    placement: { shape, schedule, scheduleTime: 1050, movesFrom: NOW - 50, delay: 0, ...extra },
+    placement: { shape, schedule, scheduleTime: 1050, dayStart: 0, movesFrom: NOW - 50, delay: 0, ...extra },
   });
   it('moves on from the report by the time since', () => {
     const { path } = predict(bus(), NOW);

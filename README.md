@@ -19,7 +19,11 @@ Buses report their position every so often. Between reports they move along thei
 
 The map opens as a 3D city. **Light**, at the top of the list, sets it to day, night, or to follow the sun in Vancouver (the default). Zoomed in, buses and trains are 3D models; further out they become glowing capsules, then dots (hollow rings are timetable estimates). The switch at the top of the list changes this to flat pictures or plain dots.
 
-**Ride along** follows a moving vehicle near the middle of the map, or tap any vehicle and choose it there. The cameras are Behind, Cab, Drone and Above. The speed shown is estimated from the route and timetable. **Fly** hands you the camera: the joystick moves and turns, the arrows on the right change height, and dragging the view looks around. Keyboard: arrow keys or WASD, Page Up and Page Down (or E and Q), Esc to land.
+**Ride along** follows a moving vehicle near the middle of the map.
+
+Tap any vehicle for a card with its delay and next stop. From there you can ride along, list all **Stops** with expected times, or show the whole **Route**. Stops on the map are marked too, with the next one highlighted.
+
+While riding, the cameras are Behind, Cab, Drone and Above. The speed shown is estimated from the route and timetable. **Fly** hands you the camera: the joystick moves and turns, the arrows on the right change height, and dragging the view looks around. Keyboard: arrow keys or WASD, Page Up and Page Down (or E and Q), Esc to land.
 
 Trains are drawn at street level, also where the real line is in a tunnel or on a viaduct.
 

@@ -10,6 +10,8 @@ export type BusSystem = 'translink' | 'bctransit';
 export interface Bus {
   id: string;
   system: BusSystem;
+  /** Changes when the bus starts another trip; empty if unknown. */
+  tripId: string;
   /** Short route name as riders know it ("99", "R4", "66"); empty if unknown. */
   route: string;
   routeName: string;
@@ -76,9 +78,18 @@ export interface TrainsResponse {
   lines: LineStatus[];
 }
 
-/** The full route of one vehicle's current trip. */
-export interface ShapeResponse {
+export interface TripStop {
+  name: string;
+  lon: number;
+  lat: number;
+  /** Timetable time in epoch seconds. */
+  time: number;
+}
+
+/** The full route and all stops of one vehicle's current trip. */
+export interface TripResponse {
   coordinates: [number, number][];
+  stops: TripStop[];
 }
 
 export interface NetworkResponse {

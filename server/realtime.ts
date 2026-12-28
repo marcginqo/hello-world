@@ -1,5 +1,5 @@
 import GtfsRealtime from 'gtfs-realtime-bindings';
-import type { Bus, BusSystem, SourceStatus } from '../shared/types.ts';
+import type { Bus, BusSystem, SourceStatus, TripResponse } from '../shared/types.ts';
 import type { DailyQuota } from './quota.ts';
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
 import { pathWithTail, project, shapeCoordinates, timeAt, type Schedule, type Shape } from './motion.ts';
@@ -45,6 +45,8 @@ export interface TrackedBus extends Omit<Bus, 'path' | 'delay'> {
     /** Epoch seconds from which it moves: the report, or departure if it is waiting to start. */
     movesFrom: number;
     delay: number;
+    /** Epoch seconds its timetable counts from. */
+    dayStart: number;
   } | null;
 }
 
@@ -71,14 +73,14 @@ function place(
 
   const scheduleTime = timeAt(schedule, spot.distance);
   // The trip may belong to yesterday's service; take the day that fits best.
-  const delays = [-1, 0].map(
-    (day) => reportedAt - serviceDayStart(serviceDate(reportedAt, day)) - scheduleTime,
-  );
-  const delay = Math.abs(delays[0]!) < Math.abs(delays[1]!) ? delays[0]! : delays[1]!;
+  const [yesterday, today] = [-1, 0].map((day) => serviceDayStart(serviceDate(reportedAt, day))) as [number, number];
+  const delayFrom = (start: number) => reportedAt - start - scheduleTime;
+  const dayStart = Math.abs(delayFrom(yesterday)) < Math.abs(delayFrom(today)) ? yesterday : today;
+  const delay = delayFrom(dayStart);
   // Early at its first stop, a bus waits there for departure time.
   const waiting = scheduleTime - schedule.times[0]! < 30 && delay < 0;
   return {
-    shape, schedule, scheduleTime,
+    shape, schedule, scheduleTime, dayStart,
     movesFrom: waiting ? reportedAt - delay : reportedAt,
     delay: waiting ? 0 : Math.round(delay),
   };
@@ -95,6 +97,21 @@ export function predict({ placement, ...bus }: TrackedBus, now: number): Bus {
   const wait = Math.max(0, movesFrom - now);
   const path = pathWithTail(shape, schedule, moved(now), moved(latest), TAIL, wait);
   return { ...bus, delay, path };
+}
+
+export function busTrip(timetable: StaticData, bus: TrackedBus): TripResponse | null {
+  const trip = timetable.trips.get(bus.tripId);
+  if (!trip || trip.count < 2) return null;
+  const shape = timetable.shapes.get(trip.shapeId);
+  const schedule = timetable.stopTimes.schedule(trip);
+  const day = bus.placement?.dayStart ?? serviceDayStart(serviceDate(bus.reportedAt));
+  return {
+    coordinates: shape ? shapeCoordinates(shape) : [],
+    stops: timetable.stopTimes.stopsOf(trip).flatMap(({ stopId, distance }) => {
+      const stop = timetable.stops.get(stopId);
+      return stop ? [{ name: stop.name, lon: stop.lon, lat: stop.lat, time: Math.round(day + timeAt(schedule, distance)) }] : [];
+    }),
+  };
 }
 
 export function decodeBuses(
@@ -118,6 +135,7 @@ export function decodeBuses(
     buses.push({
       id: `${system}:${v.vehicle?.id || id}`,
       system,
+      tripId,
       route: route?.shortName ?? '',
       routeName: route?.longName ?? '',
       headsign: withoutRoute(
@@ -204,10 +222,11 @@ export class BusFeed {
     };
   }
 
-  /** Route of a bus by its id. */
-  shapeOf(id: string): [number, number][] | null {
-    const placement = this.decoded?.buses.find((bus) => bus.id === id)?.placement;
-    return placement ? shapeCoordinates(placement.shape) : null;
+  /** Route and stops of a bus by its id. */
+  tripOf(id: string): TripResponse | null {
+    const bus = this.decoded?.buses.find((b) => b.id === id);
+    const timetable = this.decoded?.timetable;
+    return bus && timetable ? busTrip(timetable, bus) : null;
   }
 
   /** Placing buses on their routes is the slow part, so it happens once per download. */

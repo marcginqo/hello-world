@@ -140,17 +140,44 @@ li .note { margin-left: 48px; }
 .ride-bottom .segments label { flex: 1; }
 .ride-bottom .segments span { padding-block: 11px 8px; }
 
-.maplibregl-popup-content { font: 14px/1.35 'Overpass Variable', system-ui, sans-serif; padding: 12px 14px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-.maplibregl-popup-content h2 { margin: 0 18px 6px 0; font-size: 16px; }
-.maplibregl-popup-content dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
-.maplibregl-popup-content dt { color: var(--muted); }
-.maplibregl-popup-content dd { margin: 0; }
-.maplibregl-popup-content .primary { width: 100%; margin-top: 10px; }
-.maplibregl-popup-close-button { width: 30px; height: 30px; font-size: 18px; color: var(--ink); }
-.maplibregl-popup-anchor-top .maplibregl-popup-tip, .maplibregl-popup-anchor-top-left .maplibregl-popup-tip, .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--line); }
-.maplibregl-popup-anchor-bottom .maplibregl-popup-tip, .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip, .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--line); }
-.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--line); }
-.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--line); }
+.vehicle-card {
+  position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(460px, calc(100% - 20px));
+  padding: 13px 14px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+.vehicle-card header { display: flex; align-items: center; gap: 11px; }
+.vehicle-card h1 { flex: 1; min-width: 0; margin: 0; font-size: 19px; line-height: 1.2; }
+.vehicle-card p { margin: 7px 0 0; color: var(--muted); }
+.vehicle-card p strong { color: var(--ink); }
+.vehicle-card p .late { color: var(--warn); }
+.vehicle-card .small { font-size: 13px; }
+.vehicle-card .close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: -4px -6px -4px 0; color: var(--ink); background: none; border: 0; cursor: pointer; }
+.buttons { display: flex; gap: 8px; margin-top: 12px; }
+.buttons .primary { flex: 1; }
+.buttons button { min-height: 46px; }
+.buttons button:not(.primary), .next-row button {
+  font: inherit; font-weight: 700; color: var(--ink); background: var(--raised); cursor: pointer;
+  border: 1px solid var(--line); border-radius: 6px; padding: 9px 16px 6px;
+}
+.buttons button[aria-pressed='true'], .next-row button[aria-pressed='true'] { background: var(--ink); color: var(--panel); }
+.next-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.next-row p { flex: 1; margin: 0 !important; }
+.next-row button { flex: none; padding: 7px 12px 4px; }
+
+.stops { position: relative; list-style: none; margin: 10px 0 4px; padding: 0; max-height: 34vh; overflow-y: auto; }
+.stops li { position: relative; display: flex; gap: 12px; padding: 8px 8px 6px 30px; }
+.stops li::before { content: ''; position: absolute; left: 11px; top: 0; bottom: 0; width: 3px; background: var(--route); }
+.stops li:first-child::before { top: 50%; }
+.stops li:last-child::before { bottom: 50%; }
+.stops li::after {
+  content: ''; position: absolute; left: 7px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px;
+  border-radius: 50%; border: 2px solid var(--route); background: var(--panel);
+}
+.stops span { flex: 1; }
+.stops time { flex: none; font-variant-numeric: tabular-nums; }
+.stops .past { color: var(--muted); }
+.stops .next { font-weight: 700; background: var(--raised); border-radius: 6px; }
+.stops .next::after { left: 4px; width: 17px; height: 17px; margin-top: -8.5px; background: var(--route); border-color: var(--ink); }
+
 .maplibregl-ctrl-group { background: var(--panel) !important; border: 1px solid var(--line); }
 .maplibregl-ctrl-group button + button { border-top-color: var(--line) !important; }
 .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: var(--icon-filter); }
@@ -163,6 +190,12 @@ li .note { margin-left: 48px; }
   .panel { top: 8px; left: 8px; right: 56px; width: auto; max-height: 65%; }
   .panel li label { min-height: 44px; }
   .search input { font-size: 16px; }
-  .actions, .joystick, .altitude, .ride-bottom { bottom: 62px; }
+  .actions, .joystick, .altitude, .ride-bottom, .vehicle-card { bottom: 62px; }
   .notice { bottom: 122px; }
 }
+@media (min-width: 721px) {
+  main:not(.immersed) .vehicle-card { left: calc(50% + 155px); }
+}
+/* In flight, the bottom of the screen belongs to the controls. */
+.immersed .vehicle-card { top: 100px; bottom: auto; }
+.immersed .vehicle-card .stops { max-height: 22vh; }

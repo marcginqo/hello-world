@@ -80,6 +80,12 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
   map.setPaintProperty('stations', 'circle-stroke-color', contrast);
   map.setPaintProperty('station-names', 'text-color', contrast);
   map.setPaintProperty('station-names', 'text-halo-color', base);
+  map.setPaintProperty('route-stops', 'circle-color', base);
+  for (const id of ['route-stop-names', 'next-stop-name']) {
+    map.setPaintProperty(id, 'text-color', contrast);
+    map.setPaintProperty(id, 'text-halo-color', base);
+  }
+  map.setPaintProperty('selected', 'circle-stroke-color', contrast);
   map.setPaintProperty('buses', 'circle-stroke-color', base);
   map.setPaintProperty('trains', 'circle-color', base);
   map.setPaintProperty('bus-picture-routes', 'text-halo-color', base);
@@ -90,7 +96,7 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
 
 export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   addArrow(map);
-  for (const id of ['tracks', 'route', 'stations', 'buses', 'trains']) {
+  for (const id of ['tracks', 'route', 'route-stops', 'stations', 'buses', 'trains', 'selected']) {
     map.addSource(id, { type: 'geojson', data: EMPTY });
   }
   map.addLayer({
@@ -129,6 +135,28 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
     },
     paint: { 'text-halo-width': 1.5 },
   });
+  map.addLayer({
+    id: 'route-stops', type: 'circle', source: 'route-stops', minzoom: 10,
+    paint: {
+      'circle-radius': [
+        'interpolate', ['linear'], ['zoom'],
+        10, ['case', ['get', 'next'], 5, 1.5], 14, ['case', ['get', 'next'], 8, 4], 17, ['case', ['get', 'next'], 10, 6],
+      ],
+      'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': ['case', ['get', 'next'], 4, 2],
+      'circle-opacity': ['case', ['get', 'past'], 0.4, 1], 'circle-stroke-opacity': ['case', ['get', 'past'], 0.4, 1],
+    },
+  });
+  for (const [id, next, minzoom] of [['route-stop-names', false, 15], ['next-stop-name', true, 10]] as const) {
+    map.addLayer({
+      id, type: 'symbol', source: 'route-stops', minzoom,
+      filter: ['==', ['get', 'next'], next],
+      layout: {
+        'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': next ? 14 : 11,
+        'text-anchor': 'left', 'text-offset': [1.1, 0], 'text-max-width': 12, 'text-allow-overlap': next,
+      },
+      paint: { 'text-halo-width': 1.8 },
+    });
+  }
   map.addLayer({
     id: 'bus-arrows', type: 'symbol', source: 'buses', minzoom: 11.5,
     filter: ['has', 'bearing'],
@@ -228,4 +256,8 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       filter: ['==', ['get', 'kind'], kind],
     });
   }
+  map.addLayer({
+    id: 'selected', type: 'circle', source: 'selected',
+    paint: { 'circle-radius': 24, 'circle-color': 'transparent', 'circle-stroke-width': 3 },
+  });
 }

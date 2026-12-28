@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatPacificTime } from '../shared/time.ts';
 import type {
-  BusesResponse, BusSystem, LineStatus, NetworkResponse, SourceStatus, TrainsResponse,
+  Bus, BusesResponse, BusSystem, LineStatus, NetworkResponse, SourceStatus, Train, TrainsResponse,
 } from '../shared/types.ts';
 import { AREAS, type AreaId } from './areas.ts';
 import type { CameraMode } from './camera.ts';
@@ -11,8 +11,10 @@ import { MapView, type VehicleRef } from './MapView.tsx';
 import { RideCard } from './RideCard.tsx';
 import { busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
 import { type Light, nextChange, useTheme } from './theme.ts';
+import { VehicleCard } from './VehicleCard.tsx';
 import { usePolling } from './usePolling.ts';
 import { useSaved } from './useSaved.ts';
+import { useTrip } from './useTrip.ts';
 import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './vehicles.ts';
 
 const STYLES: Record<MarkerStyle, string> = { '3d': '3D', pictures: 'Pictures', dots: 'Dots' };
@@ -67,6 +69,8 @@ export function App() {
   const [markers, setMarkers] = useSaved<MarkerStyle>('vehicle-style', STYLES, '3d');
   const [light, setLight] = useSaved<Light>('light', LIGHTS, 'auto');
   const theme = useTheme(light);
+  const [selected, setSelected] = useState<VehicleRef | null>(null);
+  const [routeRequest, setRouteRequest] = useState(0);
   const [ride, setRide] = useState<VehicleRef | null>(null);
   const [flying, setFlying] = useState(false);
   const [flyStatus, setFlyStatus] = useState<FlyStatus | null>(null);
@@ -92,7 +96,24 @@ export function App() {
   );
   const lines = useMemo(() => trainData?.lines ?? [], [trainData]);
 
-  const rideVehicle = ride && (ride.kind === 'bus' ? buses : trains).find((v) => v.id === ride.id);
+  const findVehicle = (ref: VehicleRef | null) =>
+    ref && (ref.kind === 'bus' ? buses : trains).find((v) => v.id === ref.id);
+  const lineOf = (vehicle: Bus | Train) =>
+    'lineId' in vehicle ? lines.find((l) => l.id === vehicle.lineId) : undefined;
+  const rideVehicle = findVehicle(ride);
+  const selectedVehicle = findVehicle(selected);
+  const trip = useTrip(rideVehicle ?? selectedVehicle);
+  const startRide = (vehicle: VehicleRef | null) => {
+    setRide(vehicle);
+    setSelected(null);
+    setFlying(false);
+  };
+
+  // Let go of a vehicle that has left the map.
+  const gone = selected !== null && !selectedVehicle;
+  useEffect(() => {
+    if (gone) setSelected(null);
+  }, [gone]);
 
   useEffect(() => {
     if (!notice) return;
@@ -114,10 +135,12 @@ export function App() {
       <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers} theme={theme}
         ride={ride} camera={camera} rideRequest={rideRequest}
         flying={flying} flyControls={flyControls} onFlyStatus={setFlyStatus}
-        onRide={(vehicle) => {
-          setRide(vehicle);
-          setFlying(false);
+        selected={selected} trip={trip} routeRequest={routeRequest}
+        onSelect={(vehicle) => {
+          setSelected(vehicle);
+          if (vehicle && window.innerWidth <= 720) setOpen(false);
         }}
+        onRide={startRide}
         onRideSpeed={setSpeed}
         onNothingToRide={() => setNotice('Nothing moving nearby yet. Try again in a minute.')}
         onRideEnded={() => {
@@ -128,12 +151,19 @@ export function App() {
       {notice && <p className="notice" role="status">{notice}</p>}
       {ride && rideVehicle && (
         <RideCard
-          vehicle={rideVehicle} line={'lineId' in rideVehicle ? lines.find((l) => l.id === rideVehicle.lineId) : undefined}
+          vehicle={rideVehicle} line={lineOf(rideVehicle)} trip={trip}
           speed={speed} theme={theme} camera={camera} onCamera={setCamera} onLeave={() => setRide(null)}
         />
       )}
       {flying && <FlyControls controls={flyControls} status={flyStatus} onLeave={() => setFlying(false)} />}
-      {!ride && !flying && (
+      {selected && selectedVehicle && !ride && (
+        <VehicleCard
+          key={selected.id} vehicle={selectedVehicle} line={lineOf(selectedVehicle)} trip={trip} theme={theme}
+          onRide={() => startRide(selected)} onClose={() => setSelected(null)}
+          onRoute={flying ? undefined : () => setRouteRequest((n) => n + 1)}
+        />
+      )}
+      {!ride && !flying && !selectedVehicle && (
         <div className="actions">
           <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
             Ride along
@@ -142,6 +172,7 @@ export function App() {
             type="button" className="primary fly-button"
             onClick={() => {
               setFlyStatus(null);
+              setSelected(null);
               setFlying(true);
             }}
           >

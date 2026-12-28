@@ -1,4 +1,4 @@
-import type { LineStatus, NetworkResponse, Train } from '../shared/types.ts';
+import type { LineStatus, NetworkResponse, Train, TripResponse } from '../shared/types.ts';
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
 import { locate, pathWithTail, shapeCoordinates, type Schedule } from './motion.ts';
 import type { Calendar, RailTrip, StaticData } from './static.ts';
@@ -85,11 +85,20 @@ export class RailTimetable {
     return trains;
   }
 
-  /** Route of a train by the id trainsAt gave it. */
-  shapeOf(id: string): [number, number][] | null {
-    const trip = this.data.railTrips.find((t) => t.id === id.slice(id.indexOf(':') + 1));
-    const shape = trip && this.data.shapes.get(trip.shapeId);
-    return shape ? shapeCoordinates(shape) : null;
+  /** Route and stops of a train by the id trainsAt gave it. */
+  tripOf(id: string): TripResponse | null {
+    const [date = '', ...rest] = id.split(':');
+    const trip = /^\d{8}$/.test(date) && this.data.railTrips.find((t) => t.id === rest.join(':'));
+    if (!trip) return null;
+    const shape = this.data.shapes.get(trip.shapeId);
+    const start = serviceDayStart(date);
+    return {
+      coordinates: shape ? shapeCoordinates(shape) : [],
+      stops: trip.stops.flatMap(({ stopId, time }) => {
+        const stop = this.data.stops.get(stopId);
+        return stop ? [{ name: this.stationName(stopId), lon: stop.lon, lat: stop.lat, time: start + time }] : [];
+      }),
+    };
   }
 
   private lines() {

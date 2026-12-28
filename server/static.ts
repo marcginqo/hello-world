@@ -24,16 +24,25 @@ export interface Trip {
   count: number;
 }
 
-/** Millions of rows, so kept in typed arrays: about 10 bytes each. */
+/** Millions of rows, so kept in typed arrays: about 14 bytes each. */
 export class StopTimes {
   length = 0;
   private times = new Int32Array(1 << 16);
   private distances = new Float32Array(1 << 16);
   private sequences = new Uint16Array(1 << 16);
+  /** Index into stopIds, because the same few thousand stops keep coming back. */
+  private stops = new Uint32Array(1 << 16);
+  private readonly stopIds: string[] = [];
+  private readonly stopIndex = new Map<string, number>();
 
-  push(time: number, distance: number, sequence: number) {
+  push(time: number, distance: number, sequence: number, stopId: string) {
+    let stop = this.stopIndex.get(stopId);
+    if (stop === undefined) {
+      stop = this.stopIds.push(stopId) - 1;
+      this.stopIndex.set(stopId, stop);
+    }
     if (this.length === this.times.length) {
-      const grow = <T extends Int32Array | Float32Array | Uint16Array>(old: T, next: T) => {
+      const grow = <T extends Int32Array | Float32Array | Uint16Array | Uint32Array>(old: T, next: T) => {
         next.set(old);
         return next;
       };
@@ -41,9 +50,11 @@ export class StopTimes {
       this.times = grow(this.times, new Int32Array(size));
       this.distances = grow(this.distances, new Float32Array(size));
       this.sequences = grow(this.sequences, new Uint16Array(size));
+      this.stops = grow(this.stops, new Uint32Array(size));
     }
     this.times[this.length] = time;
     this.distances[this.length] = distance;
+    this.stops[this.length] = stop;
     this.sequences[this.length++] = sequence;
   }
 
@@ -52,6 +63,13 @@ export class StopTimes {
       [...this.times.subarray(first, first + count)],
       [...this.distances.subarray(first, first + count)],
     );
+  }
+
+  /** A trip's stops in order, with their distance along the route. */
+  stopsOf({ first, count }: Trip): { stopId: string; distance: number }[] {
+    return Array.from({ length: count }, (_, i) => ({
+      stopId: this.stopIds[this.stops[first + i]!]!, distance: this.distances[first + i]!,
+    }));
   }
 
   /** Distance of the stop with this sequence number, or null. */
@@ -180,7 +198,7 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
       }
       if (!current) return;
       current.count++;
-      data.stopTimes.push(time, distance, Number(row('stop_sequence')));
+      data.stopTimes.push(time, distance, Number(row('stop_sequence')), row('stop_id'));
       rail.get(id)?.stops.push({ time, distance, stopId: row('stop_id') });
     },
     'shapes.txt': (row) => {

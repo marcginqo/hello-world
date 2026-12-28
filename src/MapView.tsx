@@ -1,8 +1,8 @@
 import type { FeatureCollection, Point as GeoPoint } from 'geojson';
-import { GeoJSONSource, LngLat, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
+import { GeoJSONSource, LngLat, LngLatBounds, Map as MapLibre, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import type { Bus, LineStatus, NetworkResponse, ShapeResponse, Train } from '../shared/types.ts';
+import type { Bus, LineStatus, NetworkResponse, Train, TripResponse } from '../shared/types.ts';
 import { along, Fleet, headingBetween, type Placed, trailing } from './animate.ts';
 import { area as areaOf, type AreaId } from './areas.ts';
 import { type CameraMode, type CameraState, currentCamera, mix, offset, rideCamera, turn } from './camera.ts';
@@ -11,7 +11,7 @@ import type { FlyStatus } from './FlyControls.tsx';
 import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, recolorLayers, showMarkers } from './layers.ts';
 import { BUILDINGS, mapStyle, recolor } from './mapStyle.ts';
 import { COUPLING, LENGTHS, type ModelKind } from './models.ts';
-import { busPopup, trainPopup } from './popup.ts';
+import { nextStopIndex } from './describe.ts';
 import { busColor, lineColor } from './systems.ts';
 import type { Theme } from './theme.ts';
 import { type Car, VehicleLayer } from './VehicleLayer.ts';
@@ -36,6 +36,12 @@ interface Props {
   area: { id: AreaId };
   markers: MarkerStyle;
   theme: Theme;
+  selected: VehicleRef | null;
+  onSelect: (vehicle: VehicleRef | null) => void;
+  /** Route and stops of the vehicle that is selected or ridden. */
+  trip: TripResponse | null;
+  /** Counts up when the user asks to see that whole route. */
+  routeRequest: number;
   ride: VehicleRef | null;
   camera: CameraMode;
   flying: boolean;
@@ -114,20 +120,18 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, theme, ride, camera, flying, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
-  const [selection, setSelection] = useState<VehicleRef | null>(null);
-  const popup = useRef<Popup | null>(null);
   const busFleet = useRef(new Fleet<Bus>());
   const trainFleet = useRef(new Fleet<Train>());
   const headings = useRef(new Map<string, number>());
   const lineById = useRef(new Map<string, LineStatus>());
   lineById.current = new Map(lines.map((l) => [l.id, l]));
-  /** The latest props and state, for the animation loop and map events. */
-  const live = useRef({ ...props, selection });
-  live.current = { ...props, selection };
+  /** The latest props, for the animation loop and map events. */
+  const live = useRef(props);
+  live.current = props;
 
   const find = ({ kind, id }: VehicleRef, now: number): Placed<Bus | Train> | undefined =>
     (kind === 'bus' ? busFleet : trainFleet).current.find(id, now);
@@ -252,7 +256,7 @@ export function MapView(props: Props) {
       return best;
     };
     instance.on('click', (e) => {
-      if (!live.current.ride) setSelection(vehicleAt(e.point.x, e.point.y, 24));
+      if (!live.current.ride) live.current.onSelect(vehicleAt(e.point.x, e.point.y, 24));
     });
     instance.on('mousemove', (e) => {
       const over = !live.current.ride && vehicleAt(e.point.x, e.point.y, 14);
@@ -293,7 +297,7 @@ export function MapView(props: Props) {
     );
   }, [map, network, hiddenLines, theme]);
 
-  // One loop moves the vehicles, their labels, the open popup and the ride camera.
+  // One loop moves the vehicles, their labels, the selection ring and the camera.
   const redraw = useRef(() => {});
   const flight = useRef<Flight | null>(null);
   const blend = useRef<{ from: CameraState; startedAt: number } | null>(null);
@@ -311,7 +315,7 @@ export function MapView(props: Props) {
 
     const drawLabels = (now: number) => {
       lastLabels = now;
-      const { ride, selection, theme } = live.current;
+      const { ride, selected, theme } = live.current;
       const bounds = map.getBounds();
       const sw = bounds.getSouthWest();
       const ne = bounds.getNorthEast();
@@ -345,8 +349,10 @@ export function MapView(props: Props) {
           return feature(p, trainImage(p.item.lineId, theme), lineColor(line?.color, theme), { kind: line?.kind ?? 'skytrain' });
         }),
       );
-      const at = selection && find(selection, now);
-      if (at) popup.current?.setLngLat([at.lon, at.lat]);
+      const at = selected && find(selected, now);
+      map.getSource<GeoJSONSource>('selected')?.setData(
+        points(at ? [at] : [], ({ lon, lat }) => ({ lon, lat, properties: {} })),
+      );
     };
 
     const follow = (now: number, dt: number) => {
@@ -523,7 +529,6 @@ export function MapView(props: Props) {
   // Handing the camera over to a ride or flight, and back.
   useEffect(() => {
     if (!map || !immersed) return;
-    setSelection(null);
     map.stop();
     map.setMaxZoom(22);
     map.setMaxPitch(85);
@@ -596,64 +601,58 @@ export function MapView(props: Props) {
     if (!list.some((v) => v.id === ride.id)) live.current.onRideEnded();
   }, [ride, buses, trains]);
 
-  // Light up the whole route of the vehicle that is selected or ridden.
-  const focus = ride ?? selection;
+  // Light up the whole route of the vehicle that is selected or ridden, with its stops.
+  const focus = ride ?? selected;
   const focused = focus && (focus.kind === 'bus' ? buses : trains).find((v) => v.id === focus.id);
   const routeColor = !focused ? null
     : 'system' in focused ? busColor(focused.system, theme)
     : lineColor(lines.find((l) => l.id === focused.lineId)?.color, theme);
-  const trip = focused ? `${focused.id}|${focused.headsign}` : null;
   useEffect(() => {
     if (!map || !trip || !routeColor) return;
-    const controller = new AbortController();
-    const source = () => map.getSource<GeoJSONSource>('route');
-    fetch(`/api/shape?id=${encodeURIComponent(trip.split('|')[0]!)}`, { signal: controller.signal })
-      .then((res) => (res.ok ? (res.json() as Promise<ShapeResponse>) : null))
-      .then((shape) => {
-        if (!shape || controller.signal.aborted) return;
-        source()?.setData({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: shape.coordinates },
-          properties: { color: routeColor },
-        });
-      })
-      .catch(() => {}); // The route line is a bonus; the vehicle still shows without it.
+    const source = map.getSource<GeoJSONSource>('route');
+    source?.setData({
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: trip.coordinates },
+      properties: { color: routeColor },
+    });
     return () => {
-      controller.abort();
-      if (map.style) source()?.setData(EMPTY);
+      if (map.style) source?.setData(EMPTY);
     };
   }, [map, trip, routeColor]);
 
+  const next = trip && focused ? nextStopIndex(trip.stops, focused, Date.now() / 1000) : -1;
   useEffect(() => {
-    if (!map || !selection) return;
-    const instance = new Popup({ closeOnClick: false, offset: 18, maxWidth: '280px' });
-    const close = () => setSelection(null);
-    instance.on('close', close);
-    popup.current = instance;
+    if (!map || !trip || !routeColor) return;
+    const source = map.getSource<GeoJSONSource>('route-stops');
+    source?.setData(points(trip.stops.map((stop, i) => ({ ...stop, i })), ({ i, name, lon, lat }) => ({
+      lon, lat, properties: { name, color: routeColor, next: i === next, past: i < next },
+    })));
     return () => {
-      instance.off('close', close);
-      instance.remove();
-      popup.current = null;
+      if (map.style) source?.setData(EMPTY);
     };
-  }, [map, selection]);
+  }, [map, trip, routeColor, next]);
 
-  // Refresh the open popup with each update; close it once the vehicle is gone.
+  // Ring the selected vehicle right away, and move it out from under the card.
   useEffect(() => {
-    if (!map || !selection || !popup.current) return;
-    const vehicle = (selection.kind === 'bus' ? buses : trains).find((v) => v.id === selection.id);
-    if (!vehicle) {
-      setSelection(null);
-      return;
-    }
-    const start = () => live.current.onRide(selection);
-    popup.current.setDOMContent(
-      selection.kind === 'bus' ? busPopup(vehicle as Bus, start) : trainPopup(vehicle as Train, lines, start),
-    );
-    if (!popup.current.isOpen()) {
-      const at = find(selection, performance.now());
-      popup.current.setLngLat(at ? [at.lon, at.lat] : [vehicle.lon, vehicle.lat]).addTo(map);
-    }
-  }, [map, selection, buses, trains, lines]);
+    if (!map) return;
+    redraw.current();
+    const at = selected && !live.current.flying && find(selected, performance.now());
+    if (!at) return;
+    const below = map.project([at.lon, at.lat]).y - (map.getContainer().clientHeight - 330);
+    if (below > 0) map.panBy([0, below], { duration: reducedMotion() ? 0 : 500 });
+  }, [map, selected]);
+
+  useEffect(() => {
+    const coordinates = live.current.trip?.coordinates;
+    if (!map || routeRequest === 0 || !coordinates?.length) return;
+    const bounds = new LngLatBounds();
+    for (const point of coordinates) bounds.extend(point);
+    const wide = window.innerWidth > 720;
+    map.fitBounds(bounds, {
+      padding: wide ? { left: 350, top: 40, right: 60, bottom: 250 } : { left: 30, top: 130, right: 50, bottom: 300 },
+      pitch: 0, bearing: 0, duration: reducedMotion() ? 0 : 1200,
+    });
+  }, [map, routeRequest]);
 
   return (
     <>

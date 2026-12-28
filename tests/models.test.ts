@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { headingBetween, trailing } from '../src/animate.ts';
 import { mix, turn } from '../src/camera.ts';
-import { delayText } from '../src/popup.ts';
+import { delayText } from '../src/describe.ts';
 import { buildModel, LENGTHS, STRIDE } from '../src/models.ts';
 
 describe('3D vehicles', () => {
