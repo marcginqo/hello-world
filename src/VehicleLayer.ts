@@ -1,5 +1,6 @@
 import { type CustomLayerInterface, type CustomRenderMethodInput, type Map as MapLibre, MercatorCoordinate } from 'maplibre-gl';
 import { buildModel, hexToRgb, type ModelKind, STRIDE } from './models.ts';
+import type { Theme } from './theme.ts';
 
 /** One bus or railway car to draw this frame. */
 export interface Car {
@@ -11,6 +12,7 @@ export interface Car {
   lat: number;
   heading: number;
   scale: number;
+  theme: Theme;
 }
 
 const VERTEX = `#version 300 es
@@ -108,11 +110,11 @@ export class VehicleLayer implements CustomLayerInterface {
     return vao;
   }
 
-  private model({ kind, color, front, back }: Car): Buffers {
-    const key = `${kind}${color}${front}${back}`;
+  private model({ kind, color, front, back, theme }: Car): Buffers {
+    const key = `${kind}${color}${front}${back}${theme}`;
     let model = this.models.get(key);
     if (!model) {
-      const { solid, light } = buildModel(kind, hexToRgb(color), { front, back });
+      const { solid, light } = buildModel(kind, hexToRgb(color), { front, back }, theme);
       model = {
         solid: this.upload(solid), solidCount: solid.length / STRIDE,
         light: this.upload(light), lightCount: light.length / STRIDE,
@@ -159,7 +161,8 @@ export class VehicleLayer implements CustomLayerInterface {
     gl.depthMask(true);
     draw('solid');
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    // Light adds up at night; by day the same shape is a shadow that darkens.
+    gl.blendFunc(gl.ONE, cars[0]!.theme === 'night' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     draw('light');
     gl.depthMask(true);

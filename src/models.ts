@@ -3,6 +3,8 @@
  * the origin on the ground at the vehicle's centre.
  */
 
+import type { Theme } from './theme.ts';
+
 /** Floats per vertex: position 3, normal 3, colour 4, glow 1. */
 export const STRIDE = 11;
 
@@ -11,7 +13,7 @@ export type ModelKind = 'bus' | 'skytrain' | 'locomotive' | 'coach';
 
 export interface Model {
   solid: Float32Array;
-  /** Drawn additively on the ground: headlights and a halo in the vehicle's colour. */
+  /** On the ground: headlights and a halo in the vehicle's colour at night, a shadow by day. */
   light: Float32Array;
 }
 
@@ -23,13 +25,16 @@ export const hexToRgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.
 const shade = (c: RGB, f: number): RGB => c.map((v) => Math.min(1, v * f)) as RGB;
 
 const WHITE: RGB = [0.93, 0.95, 0.98];
-const GLASS: RGB = [1, 0.88, 0.62];
+const LIT_GLASS: RGB = [1, 0.88, 0.62];
+const DAY_GLASS: RGB = [0.16, 0.22, 0.31];
 const DARK: RGB = [0.09, 0.11, 0.17];
 const TAIL: RGB = [1, 0.12, 0.15];
 const HEAD: RGB = [1, 0.97, 0.85];
 
 class Mesh {
   readonly data: number[] = [];
+
+  constructor(readonly glass: RGB = DAY_GLASS) {}
 
   quad(points: number[][], normal: number[], color: RGB, glow: number, alphas = [1, 1, 1, 1]) {
     for (const i of [0, 1, 2, 0, 2, 3]) {
@@ -54,7 +59,7 @@ class Mesh {
     for (let x = x0; x + pane <= x1 + 0.01; x += pane + gap) {
       for (const side of [1, -1]) {
         const y = side * (halfWidth + 0.02);
-        this.quad([[x, y, z0], [x + pane, y, z0], [x + pane, y, z1], [x, y, z1]], [0, side, 0], GLASS, 1);
+        this.quad([[x, y, z0], [x + pane, y, z0], [x + pane, y, z1], [x, y, z1]], [0, side, 0], this.glass, 1);
       }
     }
   }
@@ -73,10 +78,9 @@ class Mesh {
 
 const ground = 0.12;
 
-function halo(mesh: Mesh, halfLength: number, halfWidth: number, color: RGB, strength: number, ends: { front: boolean; back: boolean }) {
+function halo(mesh: Mesh, halfLength: number, halfWidth: number, color: RGB, strength: number, o: number, ends: { front: boolean; back: boolean }) {
   const x = halfLength;
   const y = halfWidth;
-  const o = 5;
   // A lit core that fades out around the vehicle.
   const inner = [[-x, -y], [x, -y], [x, y], [-x, y]];
   // Between coupled cars the light runs on, instead of doubling up.
@@ -96,8 +100,9 @@ function headlights(mesh: Mesh, x: number, halfWidth: number) {
 }
 
 /** `ends` says which ends of the train this car forms. */
-export function buildModel(kind: ModelKind, color: RGB, ends: { front: boolean; back: boolean }): Model {
-  const m = new Mesh();
+export function buildModel(kind: ModelKind, color: RGB, ends: { front: boolean; back: boolean }, theme: Theme): Model {
+  const night = theme === 'night';
+  const m = new Mesh(night ? LIT_GLASS : DAY_GLASS);
   const light = new Mesh();
   const half = LENGTHS[kind] / 2;
   if (kind === 'bus') {
@@ -106,8 +111,8 @@ export function buildModel(kind: ModelKind, color: RGB, ends: { front: boolean; 
     m.box(-half + 0.5, half - 0.8, 1.12, 2.9, 3.15, shade(color, 1.12), 0, 0.3, 0.3);
     m.box(-half + 1, -half + 3.6, 0.85, 3.15, 3.4, shade(color, 0.8));
     m.windows(-half + 0.8, half - 1.2, 1.3, 1.35, 2.35, 1.5, 0.25);
-    m.box(half - 0.45, half + 0.03, 1.15, 1.2, 2.5, GLASS, 1, 0.2);
-    m.box(-half - 0.03, -half + 0.2, 0.95, 1.6, 2.4, GLASS, 0.8);
+    m.box(half - 0.45, half + 0.03, 1.15, 1.2, 2.5, m.glass, 1, 0.2);
+    m.box(-half - 0.03, -half + 0.2, 0.95, 1.6, 2.4, m.glass, 0.8);
     m.lamps(half + 0.04, 1.3, 0.75, HEAD);
     m.lamps(-half - 0.05, 1.3, 0.9, TAIL);
   } else if (kind === 'skytrain') {
@@ -121,7 +126,7 @@ export function buildModel(kind: ModelKind, color: RGB, ends: { front: boolean; 
     m.box(-half, half - 4.5, 1.45, 1, 4.3, color);
     m.box(half - 4.5, half, 1.45, 1, 4.4, shade(color, 1.1), 0, 1.8);
     m.box(-half, half, 1.48, 1.5, 1.85, [1, 0.85, 0.3], 0.3);
-    m.box(half - 1.55, half - 0.75, 1.2, 2.9, 3.8, GLASS, 1, 0.5);
+    m.box(half - 1.55, half - 0.75, 1.2, 2.9, 3.8, m.glass, 1, 0.5);
     m.box(-half + 2, half - 6, 0.7, 4.3, 4.65, shade(color, 0.7));
   } else {
     m.box(-half + 1, half - 1, 1.2, 0.2, 0.7, DARK);
@@ -135,7 +140,7 @@ export function buildModel(kind: ModelKind, color: RGB, ends: { front: boolean; 
     if (ends.front) m.lamps(half + 0.03, 1.3, z, HEAD, 0.22);
     if (ends.back) m.lamps(-half - 0.03, 1.3, z, TAIL, 0.22);
   }
-  halo(light, half + (kind === 'bus' ? 0 : COUPLING / 2), 1.2, color, 0.3, ends);
-  if (ends.front) headlights(light, half, 1.1);
+  halo(light, half + (kind === 'bus' ? 0 : COUPLING / 2), 1.2, night ? color : [0, 0, 0], 0.3, night ? 5 : 1.6, ends);
+  if (night && ends.front) headlights(light, half, 1.1);
   return { solid: new Float32Array(m.data), light: new Float32Array(light.data) };
 }

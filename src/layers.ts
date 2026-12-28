@@ -1,6 +1,7 @@
 import type { FeatureCollection } from 'geojson';
 import type { CustomLayerInterface, ExpressionSpecification, Map as MapLibre, SymbolLayerSpecification } from 'maplibre-gl';
 import { BUILDINGS } from './mapStyle.ts';
+import type { Theme } from './theme.ts';
 import { BUS_SIZE, LARGE_FROM_ZOOM, type MarkerStyle, PICTURES_FROM_ZOOM, TRAIN_SIZE } from './vehicles.ts';
 
 export const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -10,7 +11,6 @@ const CAPSULES_FROM_ZOOM = 11;
 export const MODELS_FROM_ZOOM = 15.2;
 
 const FONT = ['Noto Sans Bold'];
-const INK = '#101728';
 
 const LAYERS_BY_STYLE: Record<MarkerStyle, string[]> = {
   '3d': ['bus-capsules', 'train-capsules', 'bus-chips'],
@@ -73,6 +73,21 @@ export function addColorImages(map: MapLibre, color: string) {
   }
 }
 
+/** Colours of our own layers that differ by day and night. */
+export function recolorLayers(map: MapLibre, theme: Theme) {
+  const [base, contrast] = theme === 'night' ? ['#101728', '#f1f4fb'] : ['#ffffff', '#1d2942'];
+  map.setPaintProperty('stations', 'circle-color', base);
+  map.setPaintProperty('stations', 'circle-stroke-color', contrast);
+  map.setPaintProperty('station-names', 'text-color', contrast);
+  map.setPaintProperty('station-names', 'text-halo-color', base);
+  map.setPaintProperty('buses', 'circle-stroke-color', base);
+  map.setPaintProperty('trains', 'circle-color', base);
+  map.setPaintProperty('bus-picture-routes', 'text-halo-color', base);
+  // On a bus's own colour: dark text on the bright night colours, white by day.
+  map.setPaintProperty('bus-routes', 'text-color', base);
+  map.setPaintProperty('bus-chips', 'text-color', base);
+}
+
 export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   addArrow(map);
   for (const id of ['tracks', 'route', 'stations', 'buses', 'trains']) {
@@ -103,7 +118,7 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
     id: 'stations', type: 'circle', source: 'stations', minzoom: 10.5,
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 10.5, 1.5, 14, 4, 17, 6],
-      'circle-color': INK, 'circle-stroke-color': '#e8edf8', 'circle-stroke-width': 1.5,
+      'circle-stroke-width': 1.5,
     },
   });
   map.addLayer({
@@ -112,7 +127,7 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 12,
       'text-anchor': 'left', 'text-offset': [0.9, 0],
     },
-    paint: { 'text-color': '#f1f4fb', 'text-halo-color': INK, 'text-halo-width': 1.5 },
+    paint: { 'text-halo-width': 1.5 },
   });
   map.addLayer({
     id: 'bus-arrows', type: 'symbol', source: 'buses', minzoom: 11.5,
@@ -129,7 +144,7 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
     id: 'buses', type: 'circle', source: 'buses',
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 1.6, 11, 3.5, 14, 11],
-      'circle-color': ['get', 'color'], 'circle-stroke-color': INK,
+      'circle-color': ['get', 'color'],
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 9, 0.3, 13, 1.5],
     },
   });
@@ -139,14 +154,13 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'text-field': ['get', 'route'], 'text-font': FONT, 'text-size': 10,
       'text-allow-overlap': true, 'text-ignore-placement': true,
     },
-    paint: { 'text-color': INK },
   });
   // Hollow rings mark trains as estimates; solid dots are GPS reports.
   map.addLayer({
     id: 'trains', type: 'circle', source: 'trains',
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 11, 5, 14, 9],
-      'circle-color': INK, 'circle-stroke-color': ['get', 'color'],
+      'circle-stroke-color': ['get', 'color'],
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 11, 3, 14, 5],
     },
   });
@@ -182,7 +196,6 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
     }),
     minzoom: 13,
     filter: ['all', ['!=', ['get', 'route'], ''], ['!', ['get', 'riding']]],
-    paint: { 'text-color': INK },
   });
 
   const picture = (id: string, source: string, size: unknown[]) => ({
@@ -207,7 +220,7 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'text-anchor': 'bottom', 'text-offset': [0, -0.7],
       'text-allow-overlap': true, 'text-ignore-placement': true,
     },
-    paint: { 'text-color': ['get', 'color'], 'text-halo-color': INK, 'text-halo-width': 1.5 },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-width': 1.5 },
   });
   for (const kind of ['skytrain', 'commuter'] as const) {
     map.addLayer({

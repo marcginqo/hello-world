@@ -6,11 +6,12 @@ import type { Bus, LineStatus, NetworkResponse, ShapeResponse, Train } from '../
 import { along, Fleet, headingBetween, type Placed, trailing } from './animate.ts';
 import { area as areaOf, type AreaId } from './areas.ts';
 import { type CameraMode, type CameraState, currentCamera, mix, offset, rideCamera, turn } from './camera.ts';
-import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, showMarkers } from './layers.ts';
-import { BUILDINGS, mapStyle } from './mapStyle.ts';
+import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, recolorLayers, showMarkers } from './layers.ts';
+import { BUILDINGS, mapStyle, recolor } from './mapStyle.ts';
 import { COUPLING, LENGTHS, type ModelKind } from './models.ts';
 import { busPopup, trainPopup } from './popup.ts';
-import { lineColor, SYSTEM_COLORS } from './systems.ts';
+import { busColor, lineColor } from './systems.ts';
+import type { Theme } from './theme.ts';
 import { type Car, VehicleLayer } from './VehicleLayer.ts';
 import {
   addPicture, busImage, busPictureOf, type MarkerStyle, orient, trainImage, trainPictureOf,
@@ -32,6 +33,7 @@ interface Props {
   /** A new object each time an area is chosen, so choosing it again works. */
   area: { id: AreaId };
   markers: MarkerStyle;
+  theme: Theme;
   ride: VehicleRef | null;
   camera: CameraMode;
   /** Counts up when the user asks to ride whatever is nearby. */
@@ -46,6 +48,7 @@ const TRAIN_CARS: Record<LineStatus['kind'], ModelKind[]> = {
   skytrain: ['skytrain', 'skytrain', 'skytrain', 'skytrain'],
   commuter: ['locomotive', 'coach', 'coach', 'coach', 'coach'],
 };
+const THEMES: Theme[] = ['day', 'night'];
 const TILT = 55;
 const FREE_MAX_PITCH = 70;
 const GESTURES = [
@@ -89,7 +92,7 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, ride, camera, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, ride, camera, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -132,7 +135,8 @@ export function MapView(props: Props) {
     const line = 'lineId' in item ? lineById.current.get(item.lineId) : undefined;
     if ('lineId' in item && !line) return [];
     const kinds: ModelKind[] = line ? TRAIN_CARS[line.kind] : ['bus'];
-    const color = line ? lineColor(line.color) : SYSTEM_COLORS[(item as Bus).system];
+    const { theme } = live.current;
+    const color = line ? lineColor(line.color, theme) : busColor((item as Bus).system, theme);
     let front = 0;
     // Each car rests on two points near its ends, so trains bend around curves.
     const rests = kinds.flatMap((kind) => {
@@ -146,7 +150,7 @@ export function MapView(props: Props) {
       const a = at[i * 2]!;
       const b = at[i * 2 + 1]!;
       return {
-        kind, color, scale,
+        kind, color, scale, theme,
         front: i === 0, back: i === kinds.length - 1,
         lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2,
         heading: headingBetween(b.lon, b.lat, a.lon, a.lat) ?? facing(p),
@@ -162,7 +166,7 @@ export function MapView(props: Props) {
     try {
       instance = new MapLibre({
         container: container.current!,
-        style: mapStyle,
+        style: mapStyle(live.current.theme),
         ...view,
         pitch: near ? TILT : 0,
         bearing: near ? 30 : 0,
@@ -256,7 +260,7 @@ export function MapView(props: Props) {
       features: network.tracks.filter((t) => visible(t.lineId)).map((t) => ({
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: t.coordinates },
-        properties: { color: lineColor(t.color) },
+        properties: { color: lineColor(t.color, theme) },
       })),
     });
     map.getSource<GeoJSONSource>('stations')?.setData(
@@ -265,7 +269,7 @@ export function MapView(props: Props) {
         ({ name, lon, lat }) => ({ lon, lat, properties: { name } }),
       ),
     );
-  }, [map, network, hiddenLines]);
+  }, [map, network, hiddenLines, theme]);
 
   // One loop moves the vehicles, their labels, the open popup and the ride camera.
   const redraw = useRef(() => {});
@@ -282,7 +286,7 @@ export function MapView(props: Props) {
 
     const drawLabels = (now: number) => {
       lastLabels = now;
-      const { ride, selection } = live.current;
+      const { ride, selection, theme } = live.current;
       const bounds = map.getBounds();
       const sw = bounds.getSouthWest();
       const ne = bounds.getNorthEast();
@@ -305,7 +309,7 @@ export function MapView(props: Props) {
       map.getSource<GeoJSONSource>('buses')?.setData(
         points(busFleet.current.at(now).filter(inView), (p) => {
           const bearing = p.heading ?? p.item.bearing;
-          return feature(p, busImage(p.item.system), SYSTEM_COLORS[p.item.system], {
+          return feature(p, busImage(p.item.system, theme), busColor(p.item.system, theme), {
             route: p.item.route, ...(bearing === null ? {} : { bearing }),
           });
         }),
@@ -313,7 +317,7 @@ export function MapView(props: Props) {
       map.getSource<GeoJSONSource>('trains')?.setData(
         points(trainFleet.current.at(now).filter(inView), (p) => {
           const line = lineById.current.get(p.item.lineId);
-          return feature(p, trainImage(p.item.lineId), line ? lineColor(line.color) : '#999999', { kind: line?.kind ?? 'skytrain' });
+          return feature(p, trainImage(p.item.lineId, theme), lineColor(line?.color, theme), { kind: line?.kind ?? 'skytrain' });
         }),
       );
       const at = selection && find(selection, now);
@@ -395,8 +399,10 @@ export function MapView(props: Props) {
   useEffect(() => {
     if (!map) return;
     for (const system of ['translink', 'bctransit'] as const) {
-      addColorImages(map, SYSTEM_COLORS[system]);
-      void addPicture(map, busImage(system), busPictureOf(system));
+      for (const theme of THEMES) {
+        addColorImages(map, busColor(system, theme));
+        void addPicture(map, busImage(system, theme), busPictureOf(system, theme));
+      }
     }
   }, [map]);
 
@@ -404,10 +410,19 @@ export function MapView(props: Props) {
   useEffect(() => {
     if (!map) return;
     for (const line of lineById.current.values()) {
-      addColorImages(map, lineColor(line.color));
-      void addPicture(map, trainImage(line.id), trainPictureOf(line));
+      for (const theme of THEMES) {
+        addColorImages(map, lineColor(line.color, theme));
+        void addPicture(map, trainImage(line.id, theme), trainPictureOf(line, theme));
+      }
     }
   }, [map, lineKey]);
+
+  useEffect(() => {
+    if (!map) return;
+    recolor(map, theme);
+    recolorLayers(map, theme);
+    redraw.current();
+  }, [map, theme]);
 
   const firstMarkers = useRef(markers);
   useEffect(() => {
@@ -485,7 +500,7 @@ export function MapView(props: Props) {
   const seeThrough = riding && camera === 'drone';
   useEffect(() => {
     map?.setPaintProperty(BUILDINGS, 'fill-extrusion-opacity', seeThrough ? 0.45 : 1);
-  }, [map, seeThrough]);
+  }, [map, seeThrough, theme]);
 
   // Street names lie flat on the road and smear when seen from low down.
   const low = riding && (camera === 'cab' || camera === 'behind');
@@ -503,8 +518,8 @@ export function MapView(props: Props) {
   const focus = ride ?? selection;
   const focused = focus && (focus.kind === 'bus' ? buses : trains).find((v) => v.id === focus.id);
   const routeColor = !focused ? null
-    : 'system' in focused ? SYSTEM_COLORS[focused.system]
-    : lineColor(lines.find((l) => l.id === focused.lineId)?.color ?? '#999999');
+    : 'system' in focused ? busColor(focused.system, theme)
+    : lineColor(lines.find((l) => l.id === focused.lineId)?.color, theme);
   const trip = focused ? `${focused.id}|${focused.headsign}` : null;
   useEffect(() => {
     if (!map || !trip || !routeColor) return;

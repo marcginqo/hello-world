@@ -7,7 +7,7 @@ import { buildModel, LENGTHS, STRIDE } from '../src/models.ts';
 describe('3D vehicles', () => {
   it('builds models of the right length, on the ground', () => {
     for (const kind of ['bus', 'skytrain', 'locomotive', 'coach'] as const) {
-      const { solid } = buildModel(kind, [1, 0, 0], { front: true, back: true });
+      const { solid } = buildModel(kind, [1, 0, 0], { front: true, back: true }, 'day');
       expect(solid.length % STRIDE).toBe(0);
       const at = (axis: number) => Array.from({ length: solid.length / STRIDE }, (_, i) => solid[i * STRIDE + axis]!);
       expect(Math.max(...at(0)) - Math.min(...at(0))).toBeCloseTo(LENGTHS[kind], 0);

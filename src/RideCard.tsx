@@ -2,25 +2,28 @@ import type { Bus, LineStatus, Train } from '../shared/types.ts';
 import { formatPacificTime } from '../shared/time.ts';
 import { type CameraMode, CAMERAS } from './camera.ts';
 import { busTitle, delayText } from './popup.ts';
-import { lineColor, SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
+import { busColor, lineColor, SYSTEM_NAMES, textOn } from './systems.ts';
+import type { Theme } from './theme.ts';
 
 interface Props {
   vehicle: Bus | Train;
   line: LineStatus | undefined;
   speed: number;
+  theme: Theme;
   camera: CameraMode;
   onCamera: (mode: CameraMode) => void;
   onLeave: () => void;
 }
 
-export function RideCard({ vehicle, line, speed, camera, onCamera, onLeave }: Props) {
+export function RideCard({ vehicle, line, speed, theme, camera, onCamera, onLeave }: Props) {
   const bus = 'system' in vehicle ? vehicle : null;
   const train = 'lineId' in vehicle ? vehicle : null;
+  const color = bus ? busColor(bus.system, theme) : lineColor(line?.color, theme);
   const late = bus && delayText(bus.delay);
   return (
     <>
       <section className="ride-top" aria-label="Riding along">
-        <span className="plate" style={{ background: bus ? SYSTEM_COLORS[bus.system] : lineColor(line?.color ?? '#999999') }}>
+        <span className="plate" style={{ background: color, color: textOn(color) }}>
           {bus ? bus.route || 'Bus' : line?.kind === 'commuter' ? 'WCE' : (line?.name.replace(' Line', '') ?? 'Train')}
         </span>
         <div>

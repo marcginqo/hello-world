@@ -17,7 +17,7 @@ No public live feed for the trains was found, so they are placed along the track
 
 Buses report their position every so often. Between reports they move along their route at timetable pace, and each new report corrects them. A bus stops moving four minutes after its last report, and one that is off its route stays where it reported.
 
-The map opens as a 3D city at night. Zoomed in, buses and trains are 3D models; further out they become glowing capsules, then dots (hollow rings are timetable estimates). The switch at the top of the list changes this to flat pictures or plain dots.
+The map opens as a 3D city. **Light**, at the top of the list, sets it to day, night, or to follow the sun in Vancouver (the default). Zoomed in, buses and trains are 3D models; further out they become glowing capsules, then dots (hollow rings are timetable estimates). The switch at the top of the list changes this to flat pictures or plain dots.
 
 **Ride along** follows a moving vehicle near the middle of the map, or tap any vehicle and choose it there. The cameras are Behind, Cab, Drone and Above. The speed shown is estimated from the route and timetable. Trains are drawn at street level, also where the real line is in a tunnel or on a viaduct.
 

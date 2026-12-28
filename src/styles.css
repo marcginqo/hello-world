@@ -6,10 +6,33 @@
   --line: #34415f;
   --accent: #ffdc3d;
   --on-accent: #101728;
+  --focus: var(--accent);
+  --control: #5a6a90;
+  --field: #101728;
+  --warn: #ffb27a;
+  --alert: #4a2c17;
+  --alert-text: #ffd3b0;
+  --icon-filter: invert(1);
   color-scheme: dark;
   color: var(--ink);
   background: #141b2b;
   font: 15px/1.4 'Overpass Variable', system-ui, sans-serif;
+}
+:root[data-theme='day'] {
+  --ink: #1d2942;
+  --muted: #566079;
+  --panel: #ffffff;
+  --raised: #eef1f6;
+  --line: #d3d9e3;
+  --focus: #1d4ed8;
+  --control: #7d879c;
+  --field: #ffffff;
+  --warn: #a83c06;
+  --alert: #fde6d3;
+  --alert-text: #7a2e06;
+  --icon-filter: none;
+  color-scheme: light;
+  background: #e7e9e3;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -17,7 +40,7 @@ html, body, #root, main { height: 100%; margin: 0; }
 main { position: relative; overflow: hidden; }
 .map { position: absolute; inset: 0; }
 .map-error { position: absolute; inset: 40% 24px auto; text-align: center; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .primary {
@@ -49,7 +72,7 @@ main { position: relative; overflow: hidden; }
 .panel-body { overflow-y: auto; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
 .panel ul { list-style: none; margin: 0; padding: 0; }
 .panel li label { display: flex; align-items: center; gap: 9px; min-height: 34px; cursor: pointer; }
-.panel input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.panel input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--focus); }
 .dot, .ring { flex: none; width: 14px; height: 14px; border-radius: 50%; }
 .ring { border: 4px solid; }
 .picture { flex: none; width: 48px; height: 18px; object-fit: contain; }
@@ -58,12 +81,12 @@ main { position: relative; overflow: hidden; }
 .note { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
 li .note { margin-left: 48px; }
 .with-pictures li .note { margin-left: 82px; }
-.note.warn { color: #ffb27a; }
-.alert { margin: 0; padding: 8px 16px; font-size: 14px; background: #4a2c17; color: #ffd3b0; }
+.note.warn { color: var(--warn); }
+.alert { margin: 0; padding: 8px 16px; font-size: 14px; background: var(--alert); color: var(--alert-text); }
 .search { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .search input {
   flex: 1; min-width: 0; font: inherit; color: inherit; padding: 6px 8px 4px;
-  background: #101728; border: 1px solid #5a6a90; border-radius: 5px;
+  background: var(--field); border: 1px solid var(--control); border-radius: 5px;
 }
 .search input::placeholder { color: var(--muted); }
 .panel footer {
@@ -74,11 +97,11 @@ li .note { margin-left: 48px; }
 .segments { display: flex; margin: 0; padding: 0; border: 0; min-width: 0; }
 .segments label { position: relative; cursor: pointer; }
 .segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.segments span { display: block; padding: 7px 11px 5px; font-size: 14px; text-align: center; border: 1px solid #5a6a90; border-left-width: 0; }
+.segments span { display: block; padding: 7px 11px 5px; font-size: 14px; text-align: center; border: 1px solid var(--control); border-left-width: 0; }
 .segments label:first-of-type span { border-left-width: 1px; border-radius: 5px 0 0 5px; }
 .segments label:last-of-type span { border-radius: 0 5px 5px 0; }
-.segments input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--on-accent); font-weight: 700; }
-.segments input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.segments input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 700; }
+.segments input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 .switch { align-items: center; margin-bottom: 14px; }
 .switch legend { float: left; margin-right: auto; padding: 0; }
 
@@ -93,10 +116,10 @@ li .note { margin-left: 48px; }
 .ride-top h1 { margin: 0; font-size: 17px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ride-top p { margin: 0; font-size: 14px; color: var(--muted); }
 .ride-top button { flex: none; }
-.plate { flex: none; padding: 8px 10px 5px; border-radius: 6px; font-weight: 800; font-size: 17px; color: var(--on-accent); }
+.plate { flex: none; padding: 8px 10px 5px; border-radius: 6px; font-weight: 800; font-size: 17px; }
 .speed {
   position: absolute; top: 86px; left: max(20px, calc(50% - 250px)); margin: 0; font-size: 14px;
-  text-shadow: 0 0 4px #101728, 0 0 4px #101728;
+  text-shadow: 0 0 4px var(--panel), 0 0 4px var(--panel), 0 0 8px var(--panel);
 }
 .speed strong { display: block; font-size: 46px; line-height: 1; font-weight: 300; font-variant-numeric: tabular-nums; }
 .ride-bottom { bottom: 34px; padding: 11px 12px 12px; }
@@ -118,11 +141,11 @@ li .note { margin-left: 48px; }
 .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--line); }
 .maplibregl-ctrl-group { background: var(--panel) !important; border: 1px solid var(--line); }
 .maplibregl-ctrl-group button + button { border-top-color: var(--line) !important; }
-.maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1); }
-.maplibregl-ctrl-attrib { background: rgb(24 33 58 / 0.85) !important; color: var(--muted); font-size: 11px !important; }
+.maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: var(--icon-filter); }
+.maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--panel) 85%, transparent) !important; color: var(--muted); font-size: 11px !important; }
 .maplibregl-ctrl-attrib-inner { color: var(--muted); }
 .maplibregl-ctrl-attrib a { color: var(--muted) !important; }
-.maplibregl-ctrl-attrib-button { filter: invert(1); }
+.maplibregl-ctrl-attrib-button { filter: var(--icon-filter); }
 
 @media (max-width: 720px) {
   .panel { top: 8px; left: 8px; right: 56px; width: auto; max-height: 65%; }

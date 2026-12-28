@@ -1,6 +1,7 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { BusSystem, LineStatus } from '../shared/types.ts';
-import { lineColor, SYSTEM_COLORS } from './systems.ts';
+import { busColor, lineColor } from './systems.ts';
+import type { Theme } from './theme.ts';
 
 export type MarkerStyle = '3d' | 'pictures' | 'dots';
 
@@ -61,15 +62,16 @@ const commuterPicture = (color: string) =>
     [158, 168, 178].map((x) => `<path d="M${x} 15V26" stroke="#fff" stroke-width="3"/>`).join('') +
     wheels([15, 57, 87, 129, 163, 178, 211], 45, 6));
 
-export const busImage = (system: BusSystem) => `vehicle-${system}`;
-export const trainImage = (lineId: string) => `vehicle-line-${lineId}`;
+export const busImage = (system: BusSystem, theme: Theme) => `vehicle-${system}-${theme}`;
+export const trainImage = (lineId: string, theme: Theme) => `vehicle-line-${lineId}-${theme}`;
 
-export function busPictureOf(system: BusSystem): Picture {
-  return busPicture(SYSTEM_COLORS[system]);
+export function busPictureOf(system: BusSystem, theme: Theme): Picture {
+  return busPicture(busColor(system, theme));
 }
 
-export function trainPictureOf(line: LineStatus): Picture {
-  return line.kind === 'commuter' ? commuterPicture(lineColor(line.color)) : skytrainPicture(lineColor(line.color));
+export function trainPictureOf(line: LineStatus, theme: Theme): Picture {
+  const color = lineColor(line.color, theme);
+  return line.kind === 'commuter' ? commuterPicture(color) : skytrainPicture(color);
 }
 
 export const pictureUrl = (p: Picture) => `data:image/svg+xml,${encodeURIComponent(p.svg)}`;

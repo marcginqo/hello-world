@@ -7,31 +7,15 @@ import { AREAS, type AreaId } from './areas.ts';
 import type { CameraMode } from './camera.ts';
 import { MapView, type VehicleRef } from './MapView.tsx';
 import { RideCard } from './RideCard.tsx';
-import { lineColor, SYSTEM_AREAS, SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
+import { busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
+import { type Light, nextChange, useTheme } from './theme.ts';
 import { usePolling } from './usePolling.ts';
+import { useSaved } from './useSaved.ts';
 import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './vehicles.ts';
 
-const MARKERS_KEY = 'vehicle-style';
 const STYLES: Record<MarkerStyle, string> = { '3d': '3D', pictures: 'Pictures', dots: 'Dots' };
 
-function useMarkers() {
-  const [markers, setMarkers] = useState<MarkerStyle>(() => {
-    try {
-      const saved = localStorage.getItem(MARKERS_KEY);
-      return saved && saved in STYLES ? (saved as MarkerStyle) : '3d';
-    } catch {
-      return '3d';
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(MARKERS_KEY, markers);
-    } catch {
-      // Private browsing can block storage; the choice then lasts for this visit.
-    }
-  }, [markers]);
-  return [markers, setMarkers] as const;
-}
+const LIGHTS: Record<Light, string> = { auto: 'Follow sun', day: 'Day', night: 'Night' };
 
 const SYSTEMS: BusSystem[] = ['translink', 'bctransit'];
 
@@ -78,7 +62,9 @@ export function App() {
   const network = useNetwork(trainData?.ready ?? false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
-  const [markers, setMarkers] = useMarkers();
+  const [markers, setMarkers] = useSaved<MarkerStyle>('vehicle-style', STYLES, '3d');
+  const [light, setLight] = useSaved<Light>('light', LIGHTS, 'auto');
+  const theme = useTheme(light);
   const [ride, setRide] = useState<VehicleRef | null>(null);
   const [camera, setCamera] = useState<CameraMode>('behind');
   const [rideRequest, setRideRequest] = useState(0);
@@ -120,7 +106,7 @@ export function App() {
 
   return (
     <main className={ride ? 'riding' : undefined}>
-      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers}
+      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} markers={markers} theme={theme}
         ride={ride} camera={camera} rideRequest={rideRequest}
         onRide={setRide} onRideSpeed={setSpeed}
         onNothingToRide={() => setNotice('Nothing moving nearby yet. Try again in a minute.')}
@@ -133,7 +119,7 @@ export function App() {
       {ride && rideVehicle && (
         <RideCard
           vehicle={rideVehicle} line={'lineId' in rideVehicle ? lines.find((l) => l.id === rideVehicle.lineId) : undefined}
-          speed={speed} camera={camera} onCamera={setCamera} onLeave={() => setRide(null)}
+          speed={speed} theme={theme} camera={camera} onCamera={setCamera} onLeave={() => setRide(null)}
         />
       )}
       {!ride && (
@@ -170,6 +156,23 @@ export function App() {
                 </label>
               ))}
             </fieldset>
+            <fieldset className="switch segments">
+              <legend>Light</legend>
+              {(Object.keys(LIGHTS) as Light[]).map((option) => (
+                <label key={option}>
+                  <input
+                    type="radio" name="light" value={option}
+                    checked={light === option} onChange={() => setLight(option)}
+                  />
+                  <span>{LIGHTS[option]}</span>
+                </label>
+              ))}
+            </fieldset>
+            {light === 'auto' && (
+              <p className="note">
+                {theme === 'day' ? 'Sunset' : 'Sunrise'} in Vancouver is at {formatPacificTime(nextChange(Date.now()) / 1000)}
+              </p>
+            )}
             <h2>Buses</h2>
             <p className="note">Between GPS reports, buses move along their route at timetable pace.</p>
             <ul>
@@ -180,8 +183,8 @@ export function App() {
                     <label>
                       <input type="checkbox" checked={!hidden.has(system)} onChange={() => toggle(system)} />
                       {markers === 'dots'
-                        ? <span className="dot" style={{ background: SYSTEM_COLORS[system] }} />
-                        : <img className="picture" src={pictureUrl(busPictureOf(system))} alt="" />}
+                        ? <span className="dot" style={{ background: busColor(system, theme) }} />
+                        : <img className="picture" src={pictureUrl(busPictureOf(system, theme))} alt="" />}
                       <span className="name">{SYSTEM_AREAS[system]}</span>
                       <span className="count">{count(system)}</span>
                     </label>
@@ -214,8 +217,8 @@ export function App() {
                   <label>
                     <input type="checkbox" checked={!hidden.has(line.id)} onChange={() => toggle(line.id)} />
                     {markers === 'dots'
-                      ? <span className="ring" style={{ borderColor: lineColor(line.color) }} />
-                      : <img className="picture" src={pictureUrl(trainPictureOf(line))} alt="" />}
+                      ? <span className="ring" style={{ borderColor: lineColor(line.color, theme) }} />
+                      : <img className="picture" src={pictureUrl(trainPictureOf(line, theme))} alt="" />}
                     <span className="name">{line.name}</span>
                     <span className="count">{line.running}</span>
                   </label>
