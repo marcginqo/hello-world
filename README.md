@@ -15,6 +15,8 @@ A React map of buses, SkyTrain and West Coast Express across Metro Vancouver and
 
 No public live feed for the trains was found, so they are placed along the track by the timetable. Delays and disruptions don't show.
 
+Buses report their position every so often. Between reports they move along their route at timetable pace, and each new report corrects them. A bus stops moving four minutes after its last report, and one that is off its route stays where it reported.
+
 ### Run it
 
 Needs Node 22.9 or newer.

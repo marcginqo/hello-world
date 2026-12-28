@@ -3,6 +3,7 @@ import { formatPacificTime } from '../shared/time.ts';
 import type {
   BusesResponse, BusSystem, LineStatus, NetworkResponse, SourceStatus, TrainsResponse,
 } from '../shared/types.ts';
+import { AREAS, type AreaId } from './areas.ts';
 import { MapView } from './MapView.tsx';
 import { SYSTEM_AREAS, SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
 import { usePolling } from './usePolling.ts';
@@ -48,9 +49,10 @@ function lineNote(line: LineStatus): string | null {
 
 export function App() {
   const { data: busData, failed: busesFailed } = usePolling<BusesResponse>('/api/buses', 15);
-  const { data: trainData, failed: trainsFailed } = usePolling<TrainsResponse>('/api/trains', 5);
+  const { data: trainData, failed: trainsFailed } = usePolling<TrainsResponse>('/api/trains', 20);
   const network = useNetwork(trainData?.ready ?? false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
   const [route, setRoute] = useState('');
   const [open, setOpen] = useState(() => window.innerWidth > 720);
 
@@ -79,7 +81,7 @@ export function App() {
 
   return (
     <main>
-      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} />
+      <MapView buses={buses} trains={trains} lines={lines} hiddenLines={hidden} network={network} area={area} />
       <section className="panel" aria-label="Vehicles shown">
         <header>
           <h1>Transit live</h1>
@@ -87,12 +89,18 @@ export function App() {
             {open ? 'Hide' : 'Show'} list
           </button>
         </header>
+        <nav aria-label="Go to">
+          {(Object.keys(AREAS) as AreaId[]).map((id) => (
+            <button key={id} type="button" onClick={() => setArea({ id })}>{AREAS[id].name}</button>
+          ))}
+        </nav>
         {(busesFailed || trainsFailed) && (
           <p className="alert" role="status">Can't reach the server. Retrying.</p>
         )}
         {open && (
           <div className="panel-body">
             <h2>Buses</h2>
+            <p className="note">Between GPS reports, buses move along their route at timetable pace.</p>
             <ul>
               {SYSTEMS.map((system) => {
                 const source = busData?.sources[system];

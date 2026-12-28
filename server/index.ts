@@ -49,10 +49,18 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/buses', async (_req, res) => {
+async function readBuses() {
+  const asked = epoch();
+  await Promise.all([translink.refresh(asked), bctransit.refresh(asked)]);
+  // Downloads take time; count every path from the moment of the answer.
   const now = epoch();
-  const [a, b] = await Promise.all([translink.read(now), bctransit.read(now)]);
+  return [translink.read(now), bctransit.read(now), now] as const;
+}
+
+app.get('/api/buses', async (_req, res) => {
+  const [a, b, now] = await readBuses();
   const body: BusesResponse = {
+    now,
     buses: [...a.buses, ...b.buses],
     sources: { translink: a.status, bctransit: b.status },
   };
@@ -64,6 +72,7 @@ app.get('/api/trains', (_req, res) => {
   const timetable = railTimetable();
   const trains = timetable?.trainsAt(now) ?? [];
   const body: TrainsResponse = {
+    now,
     ready: timetable !== null,
     message: timetable ? null : (translinkStatic.error ?? 'Loading the train timetable…'),
     trains,

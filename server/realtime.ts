@@ -1,12 +1,21 @@
 import GtfsRealtime from 'gtfs-realtime-bindings';
 import type { Bus, BusSystem, SourceStatus } from '../shared/types.ts';
 import type { DailyQuota } from './quota.ts';
+import { serviceDate, serviceDayStart } from '../shared/time.ts';
+import { pathBetween, project, timeAt, type Schedule, type Shape } from './motion.ts';
 import type { StaticData } from './static.ts';
 
 const { FeedMessage } = GtfsRealtime.transit_realtime;
 
 /** A bus that hasn't reported for this long is dropped rather than shown frozen. */
 const MAX_AGE = 10 * 60;
+
+/** Stop guessing this long after a report; the bus then waits for its next one. */
+const MAX_PREDICTION = 4 * 60;
+/** Movement sent per response; browsers ask again well before it runs out. */
+const AHEAD = 45;
+/** Further from its route than this, a bus is on a detour and can't be predicted. */
+const MAX_OFF_ROUTE_METRES = 120;
 
 const OCCUPANCY: Record<number, string> = {
   0: 'Empty',
@@ -24,20 +33,79 @@ export function withoutRoute(headsign: string, route: string): string {
   return route && rest.length && first.replace(/^0+(?=\d)/, '') === route ? rest.join(' ') : headsign;
 }
 
+/** A reported bus placed on its timetable, ready to be moved along its route. */
+export interface TrackedBus extends Omit<Bus, 'path'> {
+  placement: {
+    shape: Shape;
+    schedule: Schedule;
+    /** Where the bus was in its timetable when it reported, however late it runs. */
+    scheduleTime: number;
+    /** Epoch seconds from which it moves: the report, or departure if it is waiting to start. */
+    movesFrom: number;
+  } | null;
+}
+
+function place(
+  timetable: StaticData | null,
+  tripId: string,
+  stopSequence: number | null,
+  lon: number,
+  lat: number,
+  reportedAt: number,
+): TrackedBus['placement'] {
+  const trip = timetable?.trips.get(tripId);
+  const shape = timetable?.shapes.get(trip?.shapeId ?? '');
+  if (!timetable || !trip || !shape || trip.count < 2 || shape.distances.length < 2) return null;
+  const schedule = timetable.stopTimes.schedule(trip);
+  if (schedule.times.length < 2) return null;
+
+  // Routes can cross or double back on themselves, so look near the current stop first.
+  const near = (sequence: number) =>
+    stopSequence === null ? null : timetable.stopTimes.stopDistance(trip, stopSequence + sequence);
+  let spot = project(shape, lon, lat, near(-2) ?? 0, near(1) ?? Infinity);
+  if (spot.metresOff > MAX_OFF_ROUTE_METRES) spot = project(shape, lon, lat, 0, Infinity);
+  if (spot.metresOff > MAX_OFF_ROUTE_METRES) return null;
+
+  const scheduleTime = timeAt(schedule, spot.distance);
+  let movesFrom = reportedAt;
+  const first = schedule.times[0]!;
+  if (scheduleTime - first < 30) {
+    // At its first stop: it waits for departure time. Take the service day that fits best.
+    const departures = [-1, 0].map((day) => serviceDayStart(serviceDate(reportedAt, day)) + first);
+    const departure = departures.sort((a, b) => Math.abs(a - reportedAt) - Math.abs(b - reportedAt))[0]!;
+    movesFrom = Math.max(reportedAt, departure);
+  }
+  return { shape, schedule, scheduleTime, movesFrom };
+}
+
+/** Moves a bus along its route at timetable pace, starting from its last report. */
+export function predict({ placement, ...bus }: TrackedBus, now: number): Bus {
+  if (!placement || now - bus.reportedAt > MAX_PREDICTION) return { ...bus, path: [] };
+  const { shape, schedule, scheduleTime, movesFrom } = placement;
+  const latest = Math.min(now + AHEAD, bus.reportedAt + MAX_PREDICTION);
+  const last = schedule.times.at(-1)!;
+  const moved = (at: number) => Math.min(last, scheduleTime + Math.max(0, at - movesFrom));
+  const path = pathBetween(shape, schedule, moved(now), moved(latest));
+  const wait = Math.max(0, movesFrom - now);
+  if (wait > 0) for (let i = 0; i < path.length; i += 3) path[i]! += wait;
+  return { ...bus, path };
+}
+
 export function decodeBuses(
   bytes: Uint8Array,
   system: BusSystem,
   timetable: StaticData | null,
   now: number,
-): Bus[] {
+): TrackedBus[] {
   const feed = FeedMessage.decode(bytes);
-  const buses: Bus[] = [];
+  const buses: TrackedBus[] = [];
   for (const { id, vehicle: v } of feed.entity) {
     if (!v?.position) continue;
     const { latitude: lat, longitude: lon, bearing, speed } = v.position;
     if (!lat || !lon) continue;
     const reportedAt = Number(v.timestamp) || Number(feed.header.timestamp) || now;
     if (now - reportedAt > MAX_AGE) continue;
+    const tripId = v.trip?.tripId ?? '';
     const route = timetable?.routes.get(v.trip?.routeId ?? '');
     // protobufjs puts defaults on the prototype; only trust fields actually sent.
     const sent = (o: object, key: string) => Object.hasOwn(o, key);
@@ -47,7 +115,7 @@ export function decodeBuses(
       route: route?.shortName ?? '',
       routeName: route?.longName ?? '',
       headsign: withoutRoute(
-        timetable?.headsigns.get(v.trip?.tripId ?? '') ?? '',
+        timetable?.trips.get(tripId)?.headsign ?? '',
         route?.shortName ?? '',
       ),
       lat,
@@ -59,6 +127,11 @@ export function decodeBuses(
         ? (OCCUPANCY[v.occupancyStatus as unknown as number] ?? null)
         : null,
       reportedAt,
+      placement: place(
+        timetable, tripId,
+        sent(v, 'currentStopSequence') ? (v.currentStopSequence ?? null) : null,
+        lon, lat, reportedAt,
+      ),
     });
   }
   return buses;
@@ -79,6 +152,7 @@ interface FeedOptions {
  */
 export class BusFeed {
   private bytes: Uint8Array | null = null;
+  private decoded: { bytes: Uint8Array; timetable: StaticData | null; buses: TrackedBus[] } | null = null;
   private updatedAt: number | null = null;
   private lastAttempt = 0;
   private failure: Pick<SourceStatus, 'state' | 'message'> | null = null;
@@ -86,7 +160,18 @@ export class BusFeed {
 
   constructor(private readonly options: FeedOptions) {}
 
-  async read(now: number): Promise<{ buses: Bus[]; status: SourceStatus }> {
+  /** Starts a download if one is due, and waits for it only when there is nothing recent to show. */
+  async refresh(now: number): Promise<void> {
+    const { url, pollSeconds } = this.options;
+    if (!url) return;
+    if (!this.inFlight && now - this.lastAttempt >= pollSeconds) {
+      this.lastAttempt = now;
+      this.inFlight = this.fetch(url, now).finally(() => (this.inFlight = null));
+    }
+    if (this.inFlight && now - (this.updatedAt ?? 0) > pollSeconds * 2) await this.inFlight;
+  }
+
+  read(now: number): { buses: Bus[]; status: SourceStatus } {
     const { url, pollSeconds, system, timetable } = this.options;
     if (!url) {
       return {
@@ -99,22 +184,28 @@ export class BusFeed {
         },
       };
     }
-    if (!this.inFlight && now - this.lastAttempt >= pollSeconds) {
-      this.lastAttempt = now;
-      this.inFlight = this.fetch(url, now).finally(() => (this.inFlight = null));
-    }
-    // Wait only when there is nothing recent to show.
-    if (this.inFlight && now - (this.updatedAt ?? 0) > pollSeconds * 2) await this.inFlight;
-
+    const failed = this.failure;
     return {
-      buses: this.bytes ? decodeBuses(this.bytes, system, timetable(), now) : [],
+      buses: this.track(system, timetable(), now)
+        .filter((bus) => now - bus.reportedAt <= MAX_AGE)
+        .map((bus) => predict(bus, now)),
       status: {
-        state: this.failure ? (this.bytes && this.failure.state === 'error' ? 'stale' : this.failure.state) : 'ok',
-        message: this.failure?.message ?? null,
+        state: !failed ? 'ok' : this.bytes && failed.state === 'error' ? 'stale' : failed.state,
+        message: failed?.message ?? null,
         updatedAt: this.updatedAt,
         pollSeconds,
       },
     };
+  }
+
+  /** Placing buses on their routes is the slow part, so it happens once per download. */
+  private track(system: BusSystem, timetable: StaticData | null, now: number): TrackedBus[] {
+    if (!this.bytes) return [];
+    if (this.decoded?.bytes !== this.bytes || this.decoded.timetable !== timetable) {
+      const buses = decodeBuses(this.bytes, system, timetable, now);
+      this.decoded = { bytes: this.bytes, timetable, buses };
+    }
+    return this.decoded.buses;
   }
 
   private async fetch(url: string, now: number): Promise<void> {

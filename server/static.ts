@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { config } from './config.ts';
 import { readZipTables, type Row } from './csv.ts';
+import { smoothSchedule, type Schedule, type Shape } from './motion.ts';
 
 export interface Route {
   id: string;
@@ -15,10 +16,49 @@ export interface Route {
   type: number;
 }
 
-export interface Shape {
-  coordinates: [number, number][];
-  /** Distance along the shape at each point, in the feed's own unit. */
-  distances: number[];
+export interface Trip {
+  headsign: string;
+  shapeId: string;
+  /** Position and number of this trip's rows in StopTimes. */
+  first: number;
+  count: number;
+}
+
+/** Millions of rows, so kept in typed arrays: about 10 bytes each. */
+export class StopTimes {
+  length = 0;
+  private times = new Int32Array(1 << 16);
+  private distances = new Float32Array(1 << 16);
+  private sequences = new Uint16Array(1 << 16);
+
+  push(time: number, distance: number, sequence: number) {
+    if (this.length === this.times.length) {
+      const grow = <T extends Int32Array | Float32Array | Uint16Array>(old: T, next: T) => {
+        next.set(old);
+        return next;
+      };
+      const size = Math.ceil(this.length * 1.5);
+      this.times = grow(this.times, new Int32Array(size));
+      this.distances = grow(this.distances, new Float32Array(size));
+      this.sequences = grow(this.sequences, new Uint16Array(size));
+    }
+    this.times[this.length] = time;
+    this.distances[this.length] = distance;
+    this.sequences[this.length++] = sequence;
+  }
+
+  schedule({ first, count }: Trip): Schedule {
+    return smoothSchedule(
+      [...this.times.subarray(first, first + count)],
+      [...this.distances.subarray(first, first + count)],
+    );
+  }
+
+  /** Distance of the stop with this sequence number, or null. */
+  stopDistance({ first, count }: Trip, sequence: number): number | null {
+    const i = this.sequences.subarray(first, first + count).indexOf(sequence);
+    return i < 0 ? null : this.distances[first + i]!;
+  }
 }
 
 export interface RailTrip {
@@ -46,7 +86,8 @@ export interface Calendar {
 
 export interface StaticData {
   routes: Map<string, Route>;
-  headsigns: Map<string, string>;
+  trips: Map<string, Trip>;
+  stopTimes: StopTimes;
   stops: Map<string, Stop>;
   railTrips: RailTrip[];
   shapes: Map<string, Shape>;
@@ -68,14 +109,16 @@ export function parseGtfsTime(value: string): number {
 export async function parseStatic(zipPath: string): Promise<StaticData> {
   const data: StaticData = {
     routes: new Map(),
-    headsigns: new Map(),
+    trips: new Map(),
+    stopTimes: new StopTimes(),
     stops: new Map(),
     railTrips: [],
     shapes: new Map(),
     calendar: { weekly: new Map(), added: new Map(), removed: new Map() },
   };
   const rail = new Map<string, RailTrip>();
-  const railShapes = new Set<string>();
+  let current: Trip | undefined;
+  let currentId = '';
   const addDate = (map: Map<string, Set<string>>, row: Row) => {
     const date = row('date');
     if (!map.has(date)) map.set(date, new Set());
@@ -115,10 +158,9 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
       const id = row('trip_id');
       const routeId = row('route_id');
       const headsign = row('trip_headsign');
-      data.headsigns.set(id, headsign);
-      if (!isRail(data.routes.get(routeId)?.type ?? -1)) return;
       const shapeId = row('shape_id');
-      railShapes.add(shapeId);
+      data.trips.set(id, { headsign, shapeId, first: 0, count: 0 });
+      if (!isRail(data.routes.get(routeId)?.type ?? -1)) return;
       rail.set(id, {
         id, routeId, headsign, shapeId,
         serviceId: row('service_id'),
@@ -127,19 +169,26 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
       });
     },
     'stop_times.txt': (row) => {
-      if (rail.size === 0) return;
-      rail.get(row('trip_id'))?.stops.push({
-        time: parseGtfsTime(row('departure_time')),
-        distance: Number(row('shape_dist_traveled')) || 0,
-        stopId: row('stop_id'),
-      });
+      const id = row('trip_id');
+      const time = parseGtfsTime(row('departure_time'));
+      const distance = Number(row('shape_dist_traveled')) || 0;
+      // Rows arrive grouped by trip and in stop order, in both agencies' files.
+      if (id !== currentId) {
+        currentId = id;
+        current = data.trips.get(id);
+        if (current) Object.assign(current, { first: data.stopTimes.length, count: 0 });
+      }
+      if (!current) return;
+      current.count++;
+      data.stopTimes.push(time, distance, Number(row('stop_sequence')));
+      rail.get(id)?.stops.push({ time, distance, stopId: row('stop_id') });
     },
     'shapes.txt': (row) => {
       const id = row('shape_id');
-      if (!railShapes.has(id)) return;
       let shape = data.shapes.get(id);
-      if (!shape) data.shapes.set(id, (shape = { coordinates: [], distances: [] }));
-      shape.coordinates.push([Number(row('shape_pt_lon')), Number(row('shape_pt_lat'))]);
+      if (!shape) data.shapes.set(id, (shape = { lons: [], lats: [], distances: [] }));
+      shape.lons.push(Number(row('shape_pt_lon')));
+      shape.lats.push(Number(row('shape_pt_lat')));
       shape.distances.push(Number(row('shape_dist_traveled')) || 0);
     },
   });

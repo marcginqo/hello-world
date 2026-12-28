@@ -1,3 +1,9 @@
+/**
+ * Where a vehicle is expected over the next seconds, flattened to save space:
+ * [seconds from `now`, lon, lat, seconds, lon, lat, …].
+ */
+export type Path = number[];
+
 export type BusSystem = 'translink' | 'bctransit';
 
 export interface Bus {
@@ -7,8 +13,11 @@ export interface Bus {
   route: string;
   routeName: string;
   headsign: string;
+  /** The last GPS report. */
   lat: number;
   lon: number;
+  /** Expected movement along the route since then; empty if it can't be placed on one. */
+  path: Path;
   bearing: number | null;
   speedKmh: number | null;
   nextStop: string | null;
@@ -28,6 +37,8 @@ export interface SourceStatus {
 }
 
 export interface BusesResponse {
+  /** Server time in epoch seconds, which every path counts from. */
+  now: number;
   buses: Bus[];
   sources: Record<BusSystem, SourceStatus>;
 }
@@ -38,7 +49,7 @@ export interface Train {
   headsign: string;
   lat: number;
   lon: number;
-  bearing: number;
+  path: Path;
   nextStation: string;
   /** Epoch seconds. */
   nextArrival: number;
@@ -54,6 +65,7 @@ export interface LineStatus {
 }
 
 export interface TrainsResponse {
+  now: number;
   ready: boolean;
   message: string | null;
   trains: Train[];

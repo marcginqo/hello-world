@@ -4,13 +4,13 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef, useState } from 'react';
 import type { Bus, LineStatus, NetworkResponse, Train } from '../shared/types.ts';
 import { formatPacificTime } from '../shared/time.ts';
-import { Glider } from './animate.ts';
+import { Fleet, type Placed } from './animate.ts';
+import { AREAS, type AreaId } from './areas.ts';
 import { SYSTEM_COLORS, SYSTEM_NAMES } from './systems.ts';
 
 setWorkerUrl(workerUrl);
 
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
-const FRAME_MS = 80;
 const FONT = ['Noto Sans Bold'];
 
 interface Props {
@@ -19,6 +19,8 @@ interface Props {
   lines: LineStatus[];
   hiddenLines: Set<string>;
   network: NetworkResponse | null;
+  /** A new object each time an area is chosen, so choosing it again works. */
+  area: { id: AreaId };
 }
 
 type Selection = { kind: 'bus' | 'train'; id: string } | null;
@@ -105,23 +107,48 @@ function addLayers(map: MapLibre) {
   });
 }
 
-const points = <T extends { id: string; lon: number; lat: number }>(
+const points = <T,>(
   items: T[],
-  properties: (item: T) => Record<string, unknown>,
+  feature: (item: T) => { lon: number; lat: number; properties: Record<string, unknown> },
 ): FeatureCollection<GeoPoint> => ({
   type: 'FeatureCollection',
-  features: items.map((item) => ({
-    type: 'Feature',
-    geometry: { type: 'Point', coordinates: [item.lon, item.lat] },
-    properties: { id: item.id, ...properties(item) },
-  })),
+  features: items.map((item) => {
+    const { lon, lat, properties } = feature(item);
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties };
+  }),
 });
 
-const busProperties = (bus: Bus) => ({
-  route: bus.route,
-  color: SYSTEM_COLORS[bus.system],
-  ...(bus.bearing === null ? {} : { bearing: bus.bearing }),
-});
+function busFeature({ item, lon, lat, heading }: Placed<Bus>) {
+  const bearing = heading ?? item.bearing;
+  return {
+    lon, lat,
+    properties: {
+      id: item.id,
+      route: item.route,
+      color: SYSTEM_COLORS[item.system],
+      ...(bearing === null ? {} : { bearing }),
+    },
+  };
+}
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Redraw about when a vehicle has moved half a pixel, so a zoomed-out map costs little. */
+function frameInterval(map: MapLibre): number {
+  if (reducedMotion()) return 5000;
+  const metresPerPixel = (78_271 * Math.cos((49.2 * Math.PI) / 180)) / 2 ** map.getZoom();
+  return Math.min(1000, Math.max(66, (metresPerPixel / 2 / 12) * 1000));
+}
+
+function goTo(map: MapLibre, id: AreaId) {
+  const wide = window.innerWidth > 720;
+  const padding = wide
+    ? { left: 330, top: 20, right: 20, bottom: 20 }
+    : { left: 10, top: 110, right: 10, bottom: 30 };
+  const area = AREAS[id];
+  if ('bounds' in area) map.fitBounds(area.bounds, { padding, duration: reducedMotion() ? 0 : 1500 });
+  else map.flyTo({ center: area.center, zoom: area.zoom, padding: { left: 0, top: 0, right: 0, bottom: 0 }, offset: wide ? [155, 0] : [0, 30], duration: reducedMotion() ? 0 : 1500 });
+}
 
 function popupContent(title: string, rows: [string, string | null][]): HTMLElement {
   const root = document.createElement('div');
@@ -160,14 +187,14 @@ function trainPopup(train: Train, lines: LineStatus[]): HTMLElement {
   ]);
 }
 
-export function MapView({ buses, trains, lines, hiddenLines, network }: Props) {
+export function MapView({ buses, trains, lines, hiddenLines, network, area }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const popup = useRef<Popup | null>(null);
-  const busGlider = useRef(new Glider<Bus>());
-  const trainGlider = useRef(new Glider<Train>());
+  const busFleet = useRef(new Fleet<Bus>());
+  const trainFleet = useRef(new Fleet<Train>());
   const selected = useRef<Selection>(null);
   const colors = useRef(new Map<string, string>());
   selected.current = selection;
@@ -179,10 +206,10 @@ export function MapView({ buses, trains, lines, hiddenLines, network }: Props) {
       instance = new MapLibre({
         container: container.current!,
         style: 'https://tiles.openfreemap.org/styles/positron',
-        bounds: [[-123.28, 49.0], [-121.85, 49.36]],
-        fitBoundsOptions: {
-          padding: window.innerWidth > 720 ? { left: 330, top: 20, right: 20, bottom: 20 } : 10,
-        },
+        center: AREAS.vancouver.center,
+        zoom: AREAS.vancouver.zoom,
+        // Moving labels are redrawn constantly; fading them would make them flicker.
+        fadeDuration: 0,
         maxBounds: [[-125, 48.2], [-120, 50.4]],
       });
     } catch {
@@ -224,51 +251,71 @@ export function MapView({ buses, trains, lines, hiddenLines, network }: Props) {
     });
     map.getSource<GeoJSONSource>('stations')?.setData(
       points(
-        network.stations.filter((s) => s.lineIds.some(visible)).map((s) => ({ ...s, id: s.name })),
-        (s) => ({ name: s.name }),
+        network.stations.filter((s) => s.lineIds.some(visible)),
+        ({ name, lon, lat }) => ({ lon, lat, properties: { name } }),
       ),
     );
   }, [map, network, hiddenLines]);
 
-  // One loop moves both kinds of vehicle and the open popup, and rests when nothing moves.
-  const frame = useRef(0);
-  const animate = (target: MapLibre) => {
-    cancelAnimationFrame(frame.current);
+  // One loop moves both kinds of vehicle and the open popup.
+  const redraw = useRef(() => {});
+  useEffect(() => {
+    if (!map) return;
+    let frame = 0;
     let last = -Infinity;
     const draw = (now: number) => {
-      const moving = busGlider.current.moving(now) || trainGlider.current.moving(now);
-      if (now - last >= FRAME_MS || !moving) {
-        last = now;
-        const busNow = busGlider.current.at(now);
-        const trainNow = trainGlider.current.at(now);
-        target.getSource<GeoJSONSource>('buses')?.setData(points(busNow, busProperties));
-        target.getSource<GeoJSONSource>('trains')?.setData(
-          points(trainNow, (t) => ({ color: colors.current.get(t.lineId) ?? '#666' })),
-        );
-        const s = selected.current;
-        const at = s && (s.kind === 'bus' ? busNow : trainNow).find((v) => v.id === s.id);
-        if (at) popup.current?.setLngLat([at.lon, at.lat]);
-      }
-      if (moving) frame.current = requestAnimationFrame(draw);
+      last = now;
+      const bounds = map.getBounds();
+      const sw = bounds.getSouthWest();
+      const ne = bounds.getNorthEast();
+      const marginX = (ne.lng - sw.lng) / 4;
+      const marginY = (ne.lat - sw.lat) / 4;
+      const inView = (p: { lon: number; lat: number }) =>
+        p.lon > sw.lng - marginX && p.lon < ne.lng + marginX &&
+        p.lat > sw.lat - marginY && p.lat < ne.lat + marginY;
+      const buses = busFleet.current.at(now);
+      const trains = trainFleet.current.at(now);
+      map.getSource<GeoJSONSource>('buses')?.setData(points(buses.filter(inView), busFeature));
+      map.getSource<GeoJSONSource>('trains')?.setData(
+        points(trains.filter(inView), ({ item, lon, lat }) => ({
+          lon, lat,
+          properties: { id: item.id, color: colors.current.get(item.lineId) ?? '#666' },
+        })),
+      );
+      const s = selected.current;
+      const at = s && (s.kind === 'bus' ? buses : trains).find((v) => v.item.id === s.id);
+      if (at) popup.current?.setLngLat([at.lon, at.lat]);
     };
-    frame.current = requestAnimationFrame(draw);
-  };
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-
-  const glide = (ms: number) =>
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms;
+    const loop = (now: number) => {
+      const gliding = busFleet.current.gliding(now) || trainFleet.current.gliding(now);
+      if (now - last >= (gliding ? Math.min(100, frameInterval(map)) : frameInterval(map))) draw(now);
+      frame = requestAnimationFrame(loop);
+    };
+    redraw.current = () => draw(performance.now());
+    const onMove = () => redraw.current();
+    map.on('moveend', onMove);
+    frame = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(frame);
+      map.off('moveend', onMove);
+      redraw.current = () => {};
+    };
+  }, [map]);
 
   useEffect(() => {
-    if (!map) return;
-    busGlider.current.set(buses, performance.now(), glide(2500));
-    animate(map);
-  }, [map, buses]);
+    busFleet.current.update(buses, performance.now(), reducedMotion() ? 0 : 3000);
+    redraw.current();
+  }, [buses]);
 
   useEffect(() => {
-    if (!map) return;
-    trainGlider.current.set(trains, performance.now(), glide(5000));
-    animate(map);
-  }, [map, trains]);
+    trainFleet.current.update(trains, performance.now(), reducedMotion() ? 0 : 3000);
+    redraw.current();
+  }, [trains]);
+
+  const firstArea = useRef(area);
+  useEffect(() => {
+    if (map && area !== firstArea.current) goTo(map, area.id);
+  }, [map, area]);
 
   useEffect(() => {
     if (!map || !selection) return;

@@ -48,21 +48,23 @@ describe('BusFeed', () => {
     const fetchMock = vi.fn(async () => new Response(Buffer.from(feed([5]))));
     vi.stubGlobal('fetch', fetchMock);
     const f = open();
-    await Promise.all([f.read(NOW), f.read(NOW)]);
-    await f.read(NOW + 89);
+    await Promise.all([f.refresh(NOW), f.refresh(NOW)]);
+    await f.refresh(NOW + 89);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await f.read(NOW + 90);
+    await f.refresh(NOW + 90);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it('makes no request without a key', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    expect((await open({ url: null }).read(NOW)).status.state).toBe('needs_key');
+    expect(open({ url: null }).read(NOW).status.state).toBe('needs_key');
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it('never exposes the key when a request fails', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => { throw new Error(`failed ${url}`); }));
-    const result = await open().read(NOW);
+    const f = open();
+    await f.refresh(NOW);
+    const result = f.read(NOW);
     expect(result.status.state).toBe('error');
     expect(JSON.stringify(result)).not.toContain('SECRET');
   });

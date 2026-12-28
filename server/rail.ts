@@ -1,6 +1,7 @@
 import type { LineStatus, NetworkResponse, Train } from '../shared/types.ts';
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
-import type { Calendar, RailTrip, Shape, StaticData } from './static.ts';
+import { pathBetween, type Schedule } from './motion.ts';
+import type { Calendar, RailTrip, StaticData } from './static.ts';
 
 export function runsOn(calendar: Calendar, serviceId: string, date: string): boolean {
   if (calendar.added.get(date)?.has(serviceId)) return true;
@@ -13,30 +14,12 @@ export function runsOn(calendar: Calendar, serviceId: string, date: string): boo
   return weekly.days[weekday] ?? false;
 }
 
-/** Point and heading at a distance along the track. */
-export function locate(shape: Shape, distance: number) {
-  const { coordinates, distances } = shape;
-  let lo = 0;
-  let hi = distances.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (distances[mid]! <= distance) lo = mid;
-    else hi = mid;
-  }
-  const [lon1, lat1] = coordinates[lo]!;
-  const [lon2, lat2] = coordinates[hi]!;
-  const span = distances[hi]! - distances[lo]!;
-  const f = span > 0 ? Math.min(1, Math.max(0, (distance - distances[lo]!) / span)) : 0;
-  const east = (lon2 - lon1) * Math.cos((lat1 * Math.PI) / 180);
-  return {
-    lon: lon1 + (lon2 - lon1) * f,
-    lat: lat1 + (lat2 - lat1) * f,
-    bearing: ((Math.atan2(east, lat2 - lat1) * 180) / Math.PI + 360) % 360,
-  };
-}
+/** How far ahead to send train movement; browsers ask again well before it runs out. */
+const AHEAD = 60;
 
 export class RailTimetable {
   private readonly byDate = new Map<string, RailTrip[]>();
+  private readonly schedules = new WeakMap<RailTrip, Schedule>();
 
   constructor(private readonly data: StaticData) {}
 
@@ -48,6 +31,15 @@ export class RailTimetable {
       this.byDate.set(date, trips);
     }
     return trips;
+  }
+
+  private schedule(trip: RailTrip): Schedule {
+    let schedule = this.schedules.get(trip);
+    if (!schedule) {
+      schedule = { times: trip.stops.map((s) => s.time), distances: trip.stops.map((s) => s.distance) };
+      this.schedules.set(trip, schedule);
+    }
+    return schedule;
   }
 
   private stationName(stopId: string): string {
@@ -69,14 +61,20 @@ export class RailTimetable {
         const shape = this.data.shapes.get(trip.shapeId);
         if (!shape) continue;
         const i = stops.findIndex((s) => s.time > seconds);
-        const from = stops[i - 1]!;
         const to = stops[i]!;
-        const f = (seconds - from.time) / (to.time - from.time);
+        const path = pathBetween(
+          shape,
+          this.schedule(trip),
+          seconds,
+          Math.min(seconds + AHEAD, stops.at(-1)!.time),
+        );
         trains.push({
           id: `${date}:${trip.id}`,
           lineId: trip.routeId,
           headsign: trip.headsign.replace(/^.*?\bTo\s+/i, ''),
-          ...locate(shape, from.distance + (to.distance - from.distance) * f),
+          lon: path[1]!,
+          lat: path[2]!,
+          path,
           nextStation: this.stationName(to.stopId),
           nextArrival: serviceDayStart(date) + to.time,
         });
@@ -125,7 +123,9 @@ export class RailTimetable {
         if (trip.direction === '0' && !drawn.has(trip.shapeId)) {
           drawn.add(trip.shapeId);
           const shape = this.data.shapes.get(trip.shapeId);
-          if (shape) tracks.push({ lineId: route.id, color: route.color, coordinates: shape.coordinates });
+          if (!shape) continue;
+          const coordinates = shape.lons.map((lon, i): [number, number] => [lon, shape.lats[i]!]);
+          tracks.push({ lineId: route.id, color: route.color, coordinates });
         }
         for (const { stopId } of trip.stops) {
           const name = this.stationName(stopId);
