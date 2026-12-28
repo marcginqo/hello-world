@@ -1,0 +1,84 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import compression from 'compression';
+import express from 'express';
+import type { BusesResponse, TrainsResponse } from '../shared/types.ts';
+import { config } from './config.ts';
+import { DailyQuota } from './quota.ts';
+import { RailTimetable } from './rail.ts';
+import { BusFeed } from './realtime.ts';
+import { StaticFeed, type StaticData } from './static.ts';
+
+const epoch = () => Math.floor(Date.now() / 1000);
+
+const translinkStatic = new StaticFeed('translink', config.translink.staticUrl);
+const bctransitStatic = new StaticFeed('bctransit', config.bctransit.staticUrl);
+
+const { apiKey } = config.translink;
+const translink = new BusFeed({
+  system: 'translink',
+  url: apiKey ? `${config.translink.positionsUrl}?apikey=${encodeURIComponent(apiKey)}` : null,
+  pollSeconds: config.translink.pollSeconds,
+  quota: new DailyQuota(
+    path.join(config.cacheDir, 'translink-usage.json'),
+    config.translink.dailyLimit,
+  ),
+  timetable: () => translinkStatic.data,
+});
+const bctransit = new BusFeed({
+  system: 'bctransit',
+  url: config.bctransit.positionsUrl,
+  pollSeconds: config.bctransit.pollSeconds,
+  timetable: () => bctransitStatic.data,
+});
+
+let rail: { source: StaticData; timetable: RailTimetable } | null = null;
+function railTimetable(): RailTimetable | null {
+  const source = translinkStatic.data;
+  if (!source) return null;
+  if (rail?.source !== source) rail = { source, timetable: new RailTimetable(source) };
+  return rail.timetable;
+}
+
+const app = express();
+app.disable('x-powered-by');
+app.use(compression());
+
+app.get('/api/buses', async (_req, res) => {
+  const now = epoch();
+  const [a, b] = await Promise.all([translink.read(now), bctransit.read(now)]);
+  const body: BusesResponse = {
+    buses: [...a.buses, ...b.buses],
+    sources: { translink: a.status, bctransit: b.status },
+  };
+  res.set('Cache-Control', 'no-store').json(body);
+});
+
+app.get('/api/trains', (_req, res) => {
+  const now = epoch();
+  const timetable = railTimetable();
+  const trains = timetable?.trainsAt(now) ?? [];
+  const body: TrainsResponse = {
+    ready: timetable !== null,
+    message: timetable ? null : (translinkStatic.error ?? 'Loading the train timetable…'),
+    trains,
+    lines: timetable?.linesAt(now, trains) ?? [],
+  };
+  res.set('Cache-Control', 'no-store').json(body);
+});
+
+app.get('/api/network', (_req, res) => {
+  const timetable = railTimetable();
+  if (!timetable) res.status(503).json({ message: 'Loading' });
+  else res.json(timetable.network());
+});
+
+const dist = path.resolve('dist');
+if (existsSync(dist)) app.use(express.static(dist));
+
+app.listen(config.port, () => {
+  console.log(`API on http://localhost:${config.port}`);
+  if (!apiKey) console.log('No TRANSLINK_API_KEY set: TransLink buses are off.');
+  void translinkStatic.start();
+  void bctransitStatic.start();
+});
