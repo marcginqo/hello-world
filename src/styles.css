@@ -44,7 +44,12 @@
 [hidden] { display: none !important; }
 html, body, #root, main { height: 100%; margin: 0; }
 main { position: relative; overflow: hidden; }
-.map { position: absolute; inset: 0; }
+/* Layers, from the bottom: the map with its own buttons, the panel and action buttons, popups, short messages. */
+.map { position: absolute; inset: 0; z-index: 0; }
+.panel, .actions, .joystick, .altitude, .speed { z-index: 1; }
+.ride-top, .ride-bottom { z-index: 2; }
+.vehicle-card { z-index: 3; box-shadow: 0 2px 14px rgb(0 0 0 / 0.28); }
+.notice { z-index: 4; }
 .map-error { position: absolute; inset: 40% 24px auto; text-align: center; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -269,11 +274,11 @@ li .note { margin-left: 48px; }
   .notice { bottom: 72px; }
   .panel .weather-button { top: calc(100% + 8px); left: -1px; }
   .panel .alerts-button { top: calc(100% + 60px); left: -1px; }
-  .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { max-width: 240px; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { max-width: calc(100vw - 160px); }
   .immersed .maplibregl-ctrl-top-right { top: 92px; }
 }
 @media (min-width: 721px) {
-  main:not(.immersed) .vehicle-card { left: calc(50% + 155px); }
+  main:not(.immersed) .vehicle-card { left: min(calc(50% + 155px), calc(100% - 240px)); }
 }
 /* In flight, the bottom of the screen belongs to the controls. */
 .immersed .vehicle-card { top: 100px; bottom: auto; }
