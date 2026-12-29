@@ -24,7 +24,7 @@ REPLACED = {
     "18-32": ("24-23", "The report says the newer application amends this one"),
     "16-54": ("26-07", "Same addresses; read as the newer proposal for the site"),
     "23-03": ("25-04", "Same address and applicant; read as the newer proposal"),
-    "23-14": ("25-10", "Both describe phase 1A as three mid-rise buildings"),
+    "23-06": ("25-10", "Council report on 25-10 names 23-06 as the earlier phase 1A application, to be cancelled"),
 }
 SITES = {  # current lot addresses, where the report still uses an old one
     # Blocks read from the map on the city's public notice of 2025-01-23.
