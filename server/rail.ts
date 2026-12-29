@@ -2,7 +2,7 @@ import type { LineStatus, NetworkResponse, StopResponse, Train, TripResponse } f
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
 import { type Call, groupCalls } from './arrivals.ts';
 import { locate, pathWithTail, shapeCoordinates, type Schedule } from './motion.ts';
-import type { Calendar, RailTrip, StaticData } from './static.ts';
+import { type Calendar, FERRY, isRail, type RailTrip, type StaticData } from './static.ts';
 
 export function runsOn(calendar: Calendar, serviceId: string, date: string): boolean {
   if (calendar.added.get(date)?.has(serviceId)) return true;
@@ -24,6 +24,12 @@ const DAYS_AHEAD = 4;
 const AHEAD = 60;
 /** Track already covered, for the rear carriages. */
 const TAIL = 15;
+/** A SeaBus lies at its dock this long before it sails. */
+const BOARDING = 3 * 60;
+/** Positions are of the bow, so with its stern at the dock a SeaBus starts this many kilometres along. */
+const HULL = 0.045;
+/** TransLink draws the crossing on through this terminal; its dock is this many kilometres from the end of the line. */
+const DOCK: Record<string, number> = { Waterfront: 0.15 };
 
 export class RailTimetable {
   private readonly byDate = new Map<string, RailTrip[]>();
@@ -43,13 +49,32 @@ export class RailTimetable {
     return trips;
   }
 
+  private isFerry(trip: RailTrip): boolean {
+    return this.data.routes.get(trip.routeId)?.type === FERRY;
+  }
+
   private schedule(trip: RailTrip): Schedule {
     let schedule = this.schedules.get(trip);
     if (!schedule) {
       schedule = { times: trip.stops.map((s) => s.time), distances: trip.stops.map((s) => s.distance) };
+      if (this.isFerry(trip)) {
+        const { distances } = schedule;
+        const inland = (stop: RailTrip['stops'][number]) => DOCK[this.stationName(stop.stopId)] ?? 0;
+        distances[0]! += inland(trip.stops[0]!) + HULL;
+        distances[distances.length - 1]! -= inland(trip.stops.at(-1)!);
+      }
       this.schedules.set(trip, schedule);
     }
     return schedule;
+  }
+
+  /** When the boat for this sailing is at its dock: once the one that sailed in before it has arrived. */
+  private docksAt({ stops: [first], routeId }: RailTrip, date: string): number {
+    const dock = this.stationName(first!.stopId);
+    const arrivals = this.tripsOn(date)
+      .filter((t) => t.routeId === routeId && this.stationName(t.stops.at(-1)!.stopId) === dock)
+      .map((t) => t.stops.at(-1)!.time);
+    return Math.max(first!.time - BOARDING, ...arrivals.filter((time) => time <= first!.time));
   }
 
   /** The station a platform, or the station's own entry, belongs to. */
@@ -74,7 +99,9 @@ export class RailTimetable {
       const seconds = now - serviceDayStart(date);
       for (const trip of this.tripsOn(date)) {
         const { stops } = trip;
-        if (seconds < stops[0]!.time || seconds >= stops.at(-1)!.time) continue;
+        const departs = stops[0]!.time;
+        if (seconds < departs - BOARDING || seconds >= stops.at(-1)!.time) continue;
+        if (seconds < departs && (!this.isFerry(trip) || seconds < this.docksAt(trip, date))) continue;
         const shape = this.data.shapes.get(trip.shapeId);
         if (!shape) continue;
         const i = stops.findIndex((s) => s.time > seconds);
@@ -82,9 +109,10 @@ export class RailTimetable {
         const path = pathWithTail(
           shape,
           this.schedule(trip),
-          seconds,
-          Math.min(seconds + AHEAD, stops.at(-1)!.time),
+          Math.max(seconds, departs),
+          Math.min(Math.max(seconds, departs) + AHEAD, stops.at(-1)!.time),
           TAIL,
+          Math.max(0, departs - seconds),
         );
         trains.push({
           id: `${date}:${trip.id}`,
@@ -142,7 +170,7 @@ export class RailTimetable {
 
   private lines() {
     return [...this.data.routes.values()]
-      .filter((r) => r.type === 1 || r.type === 2)
+      .filter((r) => isRail(r.type))
       .sort((a, b) => a.type - b.type || a.longName.localeCompare(b.longName));
   }
 
@@ -150,7 +178,7 @@ export class RailTimetable {
     return this.lines().map((route) => ({
       id: route.id,
       name: route.longName,
-      kind: route.type === 2 ? 'commuter' : 'skytrain',
+      kind: route.type === FERRY ? 'ferry' : route.type === 2 ? 'commuter' : 'skytrain',
       color: route.color,
       running: trains.filter((t) => t.lineId === route.id).length,
       nextDeparture: this.nextDeparture(route.id, now),

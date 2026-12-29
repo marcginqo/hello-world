@@ -62,6 +62,15 @@ const commuterPicture = (color: string) =>
     [158, 168, 178].map((x) => `<path d="M${x} 15V26" stroke="#fff" stroke-width="3"/>`).join('') +
     wheels([15, 57, 87, 129, 163, 178, 211], 45, 6));
 
+const ferryPicture = (color: string) =>
+  picture(150, 60,
+    `<path d="M75 6V16" stroke="${DARK}" stroke-width="2.5"/>` +
+    `<path d="M62 16H88L91 27H59Z" fill="#fff" stroke="${DARK}" stroke-width="2.5" stroke-linejoin="round"/><path d="M64 19H86L87.5 24H62.5Z" fill="${GLASS}"/>` +
+    `<path d="M16 27H134L141 43H9Z" fill="#fff" stroke="${DARK}" stroke-width="2.5" stroke-linejoin="round"/>` +
+    windows([24, 40, 56, 72, 88, 104, 120], 31, 11, 8) +
+    `<path d="M3 43H147L143 51H7Z" fill="${color}" stroke="${DARK}" stroke-width="2.5" stroke-linejoin="round"/>` +
+    `<path d="M10 52H140L132 58H18Z" fill="${DARK}"/>`);
+
 export const busImage = (kind: BusKind, theme: Theme) => `vehicle-${kind}-${theme}`;
 export const trainImage = (lineId: string, theme: Theme) => `vehicle-line-${lineId}-${theme}`;
 
@@ -71,6 +80,7 @@ export function busPictureOf(kind: BusKind, theme: Theme): Picture {
 
 export function trainPictureOf(line: LineStatus, theme: Theme): Picture {
   const color = lineColor(line.color, theme);
+  if (line.kind === 'ferry') return ferryPicture(color);
   return line.kind === 'commuter' ? commuterPicture(color) : skytrainPicture(color);
 }
 
@@ -99,6 +109,7 @@ export const TRAIN_SIZE = {
   // Two cars, and a locomotive with two coaches: the parts that are drawn.
   skytrain: lengthByZoom(34, 17, [[10.5, 22], [13, 42], [15, 58]], 168),
   commuter: lengthByZoom(68, 17, [[10.5, 32], [13, 60], [15, 84]], 230),
+  ferry: lengthByZoom(34, 17, [[10.5, 22], [13, 40], [15, 56]], 150),
 };
 
 export const PICTURES_FROM_ZOOM = 10.5;

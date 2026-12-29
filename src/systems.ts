@@ -38,8 +38,8 @@ export const busColor = (kind: BusKind, theme: Theme) => BUS_COLORS[theme][kind]
 
 /** From the timetable's line colours to those on the transit map; yellow a little darker, to show on a pale map. */
 const LINE_COLORS: Record<Theme, Record<string, string>> = {
-  day: { '#0033a0': '#005eab', '#007c9f': '#009ac7', '#ffcd00': '#f0bf00', '#87189d': '#78288c' },
-  night: { '#0033a0': '#5b8cff', '#007c9f': '#2fc4e8', '#ffcd00': '#ffdc3d', '#87189d': '#d07bea' },
+  day: { '#0033a0': '#005eab', '#007c9f': '#009ac7', '#ffcd00': '#f0bf00', '#87189d': '#78288c', '#746661': '#746661' },
+  night: { '#0033a0': '#5b8cff', '#007c9f': '#2fc4e8', '#ffcd00': '#ffdc3d', '#87189d': '#d07bea', '#746661': '#c9b8b0' },
 };
 
 export const lineColor = (official: string | undefined, theme: Theme) =>

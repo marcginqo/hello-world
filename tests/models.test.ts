@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { headingBetween, trailing } from '../src/animate.ts';
+import { along, headingBetween, trailing } from '../src/animate.ts';
 import { mix, turn } from '../src/camera.ts';
 import { delayText } from '../src/describe.ts';
 import { buildModel, LENGTHS, STRIDE } from '../src/models.ts';
 
 describe('3D vehicles', () => {
   it('builds models of the right length, on the ground', () => {
-    for (const kind of ['bus', 'skytrain', 'locomotive', 'coach'] as const) {
+    for (const kind of ['bus', 'skytrain', 'locomotive', 'coach', 'seabus'] as const) {
       const { solid } = buildModel(kind, [1, 0, 0], { front: true, back: true }, 'day');
       expect(solid.length % STRIDE).toBe(0);
       const at = (axis: number) => Array.from({ length: solid.length / STRIDE }, (_, i) => solid[i * STRIDE + axis]!);
@@ -29,6 +29,11 @@ describe('3D vehicles', () => {
     const [p] = trailing([0, -123, 49], 5, [10], 90) as [{ lon: number; lat: number }];
     expect(headingBetween(p.lon, p.lat, -123, 49)).toBeCloseTo(90, 3);
   });
+});
+
+it('stands still until its path begins', () => {
+  const boat = { lon: -123, lat: 49, path: [100, -123, 49, 110, -123, 49.001] };
+  expect([50, 105, 120].map((t) => Math.round(along(boat, t).metresPerSecond))).toEqual([0, 11, 0]);
 });
 
 describe('delays', () => {

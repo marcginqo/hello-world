@@ -55,6 +55,27 @@ describe('train positions', () => {
     expect(rail.trainsAt(start + 24 * 3600 + 9 * 60)).toHaveLength(0);
     expect(rail.trainsAt(start + 24 * 3600 + 20 * 60)).toHaveLength(0);
   });
+  it('keeps a SeaBus at its dock before it sails, but no train', () => {
+    const ferry = new RailTimetable({ ...data, routes: new Map([['E', { ...data.routes.get('E')!, longName: 'SeaBus', type: 4 }]]) });
+    const sails = start + 24 * 3600 + 10 * 60;
+    expect(ferry.trainsAt(sails - 200)).toHaveLength(0);
+    const [boat] = ferry.trainsAt(sails - 120);
+    expect(boat).toMatchObject({ nextStation: 'Alpha', nextArrival: sails });
+    // It knows where it will head, and leaves on time.
+    expect(boat!.path[0]).toBe(120);
+    // Its stern is at the dock, so the bow is a boat's length out.
+    expect((boat!.lon + 123) * 100).toBeCloseTo(0.045, 5);
+    expect(boat!.path.at(-3)).toBe(180);
+    expect(ferry.linesAt(sails, [])[0]!.kind).toBe('ferry');
+  });
+  it('shows the next SeaBus only once the one before it has arrived', () => {
+    const [out] = data.railTrips as [(typeof data.railTrips)[number]];
+    const back = { ...out, id: 'back', stops: [{ ...out.stops[1]!, time: out.stops[1]!.time + 60 }, { ...out.stops[0]!, distance: 20, time: out.stops[1]!.time + 660 }] };
+    const ferry = new RailTimetable({ ...data, routes: new Map([['E', { ...data.routes.get('E')!, type: 4 }]]), railTrips: [out, back] });
+    const arrives = start + 24 * 3600 + 20 * 60;
+    expect(ferry.trainsAt(arrives - 5).map((t) => t.id)).toEqual(['20261228:t']);
+    expect(ferry.trainsAt(arrives + 5).map((t) => t.id)).toEqual(['20261228:back']);
+  });
   it('finds the next departure', () => {
     expect(rail.linesAt(start, [])[0]!.nextDeparture).toBe(start + 24 * 3600 + 10 * 60);
   });

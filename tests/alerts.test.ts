@@ -76,7 +76,7 @@ describe('service alerts', () => {
     expect(titles(alertsForStop(alerts, { id: 'translink:a', groups: [group] }))).toEqual(['One stop', 'Route']);
     expect(titles(alertsForStop(alerts, { id: 'station:Main Street', groups: [] }))).toEqual(['Elevator']);
     expect(sections(alerts).map((s) => [s.name, titles(s.alerts)])).toEqual([
-      ['Trains and stations', ['SkyTrain', 'Elevator']], ['Bus routes', ['Route']], ['Bus stops', ['One stop']],
+      ['Trains, SeaBus and stations', ['SkyTrain', 'Elevator']], ['Bus routes', ['Route']], ['Bus stops', ['One stop']],
     ]);
   });
 });

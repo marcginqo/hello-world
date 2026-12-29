@@ -47,7 +47,7 @@ export function along({ path, lon, lat }: Omit<Moving, 'id'>, seconds: number) {
     lon: lon0 + (lon1 - lon0) * f,
     lat: lat0 + (lat1 - lat0) * f,
     heading: headingBetween(lon0, lat0, lon1, lat1),
-    metresPerSecond: t1 > t0 && seconds < t1 ? metres / (t1 - t0) : 0,
+    metresPerSecond: seconds >= t0 && seconds < t1 ? metres / (t1 - t0) : 0,
   };
 }
 

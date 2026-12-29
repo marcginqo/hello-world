@@ -17,7 +17,7 @@ const LIMITED = '#ffb020';
 
 const LAYERS_BY_STYLE: Record<MarkerStyle, string[]> = {
   '3d': ['bus-capsules', 'train-capsules', 'bus-chips'],
-  pictures: ['bus-pictures', 'bus-picture-routes', 'skytrain-pictures', 'commuter-pictures'],
+  pictures: ['bus-pictures', 'bus-picture-routes', 'skytrain-pictures', 'commuter-pictures', 'ferry-pictures'],
   dots: ['bus-arrows', 'bus-routes'],
 };
 const DOTS_UNTIL: Record<MarkerStyle, number> = { '3d': CAPSULES_FROM_ZOOM, pictures: PICTURES_FROM_ZOOM, dots: 24 };
@@ -332,7 +332,7 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
     },
     paint: { 'text-color': ['get', 'color'], 'text-halo-width': 1.5 },
   });
-  for (const kind of ['skytrain', 'commuter'] as const) {
+  for (const kind of ['skytrain', 'commuter', 'ferry'] as const) {
     map.addLayer({
       ...picture(`${kind}-pictures`, 'trains', TRAIN_SIZE[kind]),
       filter: ['==', ['get', 'kind'], kind],

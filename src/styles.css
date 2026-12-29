@@ -284,6 +284,7 @@ li .note { margin-left: 48px; }
   .immersed .maplibregl-ctrl-top-right { top: 92px; }
 }
 @media (min-width: 721px) {
+  main:not(.immersed) .actions { left: calc(50% + 155px); }
   main:not(.immersed) .vehicle-card { left: min(calc(50% + 155px), calc(100% - 240px)); }
 }
 /* In flight, the bottom of the screen belongs to the controls. */

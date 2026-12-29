@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { Position } from './nearby.ts';
 
-/** Follows the user's position while `active`; the browser asks permission first. */
-export function useLocation(active: boolean): { position: Position | null; problem: string | null } {
+export interface UserLocation {
+  position: Position | null;
+  problem: string | null;
+}
+
+/** Follows the user while `active`; the browser asks permission first. `precise` takes GPS, and so more battery. */
+export function useLocation(active: boolean, precise: boolean): UserLocation {
   const [position, setPosition] = useState<Position | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
@@ -20,12 +25,12 @@ export function useLocation(active: boolean): { position: Position | null; probl
       (error) => setProblem(error.code === error.PERMISSION_DENIED
         ? 'Location is blocked. Allow it for this site in your browser settings, then try again.'
         : "Your location can't be found right now."),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 },
+      { enableHighAccuracy: precise, timeout: 15_000, maximumAge: precise ? 30_000 : 120_000 },
     );
-    return () => {
-      navigator.geolocation.clearWatch(watch);
-      setPosition(null);
-    };
+    return () => navigator.geolocation.clearWatch(watch);
+  }, [active, precise]);
+  useEffect(() => {
+    if (!active) setPosition(null);
   }, [active]);
   return { position, problem };
 }

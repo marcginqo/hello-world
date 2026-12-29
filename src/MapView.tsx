@@ -55,6 +55,10 @@ interface Props {
   /** Stops in the list on screen, and where the user is. */
   listed: { id: string; name: string; lon: number; lat: number }[];
   position: { lon: number; lat: number } | null;
+  /** `count` goes up when the map should go to the user; `opening` if that is only because the app opened. */
+  locate: { count: number; opening: boolean };
+  /** A card covers the lower part of the map. */
+  cardOpen: boolean;
   /** What was tapped besides vehicles, or null when the tap hit nothing. */
   onSelectItem: (item: MapItem | null) => void;
   /** The middle of the map, after the user moved it. */
@@ -77,6 +81,7 @@ interface Props {
 }
 
 const TRAIN_CARS: Record<LineStatus['kind'], ModelKind[]> = {
+  ferry: ['seabus'],
   skytrain: ['skytrain', 'skytrain', 'skytrain', 'skytrain'],
   commuter: ['locomotive', 'coach', 'coach', 'coach', 'coach'],
 };
@@ -145,7 +150,7 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, weather, radar, radarOpen, stop, listed, position, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, weather, radar, radarOpen, stop, listed, position, locate, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -798,16 +803,30 @@ export function MapView(props: Props) {
     if (!map) return;
     map.getSource<GeoJSONSource>('position')?.setData(points(position ? [position] : [], ({ lon, lat }) => ({ lon, lat, properties: {} })));
   }, [map, position]);
+  // On opening, whoever is already looking around isn't dragged away.
+  const lookedAround = useRef(false);
   useEffect(() => {
-    const at = live.current.position;
+    if (!map) return;
+    const onMove = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) lookedAround.current = true;
+    };
+    map.on('movestart', onMove);
+    return () => void map.off('movestart', onMove);
+  }, [map]);
+  const wentTo = useRef(0);
+  useEffect(() => {
+    const { position: at, stop, selected, ride, flying, area, radarOpen, cardOpen } = live.current;
+    if (!map || !at || wentTo.current === locate.count) return;
     // Go there once; after that the user may look around. Somewhere else in the world there is nothing to see.
-    if (!map || !at || !SERVICE_AREA.contains([at.lon, at.lat])) return;
+    wentTo.current = locate.count;
+    if (!SERVICE_AREA.contains([at.lon, at.lat])) return;
+    if (locate.opening && (lookedAround.current || stop || selected || ride || flying || radarOpen || area !== firstArea.current)) return;
     const { clientHeight: height, clientWidth: width } = map.getContainer();
     map.flyTo({
-      center: [at.lon, at.lat], zoom: 16, duration: reducedMotion() ? 0 : 1500,
-      offset: [width > 720 ? 155 : 0, -height * 0.18],
+      center: [at.lon, at.lat], zoom: 16, duration: locate.opening || reducedMotion() ? 0 : 1500,
+      offset: [width > 720 ? 155 : 0, cardOpen ? -height * 0.18 : 0],
     });
-  }, [map, located]);
+  }, [map, located, locate]);
 
   // Ring the selected vehicle right away, and move it out from under the card.
   useEffect(() => {

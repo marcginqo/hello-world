@@ -28,6 +28,7 @@ import { WeatherButton, WeatherCard } from './WeatherCard.tsx';
 import { usePolling } from './usePolling.ts';
 import { useRadar } from './useRadar.ts';
 import { useInstall } from './install.ts';
+import { useLocation } from './useLocation.ts';
 import { useSaved } from './useSaved.ts';
 import { useTrip } from './useTrip.ts';
 import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './vehicles.ts';
@@ -35,6 +36,8 @@ import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './ve
 const STYLES: Record<MarkerStyle, string> = { '3d': '3D', pictures: 'Pictures', dots: 'Dots' };
 
 const LIGHTS: Record<Light, string> = { auto: 'Follow sun', day: 'Day', night: 'Night' };
+
+const OPENS_ON = { here: 'My location', vancouver: 'Vancouver' };
 
 const SWATCH: Record<BusSystem, BusKind> = { translink: 'regular', bctransit: 'fraser' };
 
@@ -69,12 +72,12 @@ function sourceNote(source: SourceStatus | undefined): string {
 
 function lineNote(line: LineStatus): string | null {
   if (line.running > 0) return null;
-  if (!line.nextDeparture) return 'No trains scheduled';
+  if (!line.nextDeparture) return line.kind === 'ferry' ? 'No sailings scheduled' : 'No trains scheduled';
   const hours = (line.nextDeparture - Date.now() / 1000) / 3600;
   const day = hours > 20
     ? `${new Date((line.nextDeparture - 7 * 3600) * 1000).toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' })} `
     : '';
-  return `Next train ${day}${formatPacificTime(line.nextDeparture)}`;
+  return `Next ${line.kind === 'ferry' ? 'sailing' : 'train'} ${day}${formatPacificTime(line.nextDeparture)}`;
 }
 
 function nearest(places: WeatherPlace[], { lon, lat }: { lon: number; lat: number }): WeatherPlace | undefined {
@@ -115,7 +118,11 @@ export function App() {
   const { favourites, toggle: toggleFavourite } = useFavourites();
   // Someone with favourites wants to see those first.
   const [listKind, setListKind] = useState<StopListKind | null>(() => (SHORTCUT === 'near' ? 'near' : favourites.length ? 'favourites' : null));
-  const list = useStopList(listKind, favourites);
+  const [opensOn, setOpensOn] = useSaved<keyof typeof OPENS_ON>('opens-on', OPENS_ON, 'here');
+  const location = useLocation(opensOn === 'here' || listKind === 'near', listKind === 'near');
+  const [locate, setLocate] = useState({ count: opensOn === 'here' || SHORTCUT === 'near' ? 1 : 0, opening: true });
+  const goToMe = () => setLocate(({ count }) => ({ count: count + 1, opening: false }));
+  const list = useStopList(listKind, favourites, location);
   const [center, setCenter] = useState({ lon: -123.12, lat: 49.27 });
   const [routeRequest, setRouteRequest] = useState(0);
   const [ride, setRide] = useState<VehicleRef | null>(null);
@@ -220,7 +227,9 @@ export function App() {
         radarOpen={radarOpen}
         stop={stop}
         listed={list.stops}
-        position={list.position}
+        position={location.position}
+        locate={locate}
+        cardOpen={listKind !== null || alertsOpen}
         onCenter={setCenter}
         onSelectItem={(tapped) => {
           setItem(tapped);
@@ -248,7 +257,7 @@ export function App() {
       {showRadar && <RadarCard radar={radar} onClose={() => setRadarOpen(false)} />}
       {listKind && !showAlerts && !showRadar && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
         <StopsCard
-          kind={listKind} list={list} favourites={favourites} lines={lines} theme={theme} alerts={alerts}
+          kind={listKind} list={list} position={location.position} favourites={favourites} lines={lines} theme={theme} alerts={alerts}
           onStop={({ id, lon, lat }) => setItem({ kind: 'stop', id, lon, lat, zoomIn: true })}
           onFavourite={toggleFavourite} onClose={() => setListKind(null)}
         />
@@ -284,6 +293,7 @@ export function App() {
             type="button" className="primary"
             onClick={() => {
               setListKind('near');
+              goToMe();
               if (window.innerWidth <= 720) setOpen(false);
             }}
           >
@@ -344,6 +354,23 @@ export function App() {
                 </label>
               ))}
             </fieldset>
+            <fieldset className="switch segments">
+              <legend>Open on</legend>
+              {(Object.keys(OPENS_ON) as (keyof typeof OPENS_ON)[]).map((option) => (
+                <label key={option}>
+                  <input
+                    type="radio" name="opens-on" value={option}
+                    checked={opensOn === option}
+                    onChange={() => {
+                      setOpensOn(option);
+                      if (option === 'here') goToMe();
+                    }}
+                  />
+                  <span>{OPENS_ON[option]}</span>
+                </label>
+              ))}
+            </fieldset>
+            {opensOn === 'here' && location.problem && <p className="note warn">{location.problem}</p>}
             {light === 'auto' && (
               <p className="note">
                 {theme === 'day' ? 'Sunset' : 'Sunrise'} in Vancouver is at {formatPacificTime(nextChange(Date.now()) / 1000)}
@@ -391,7 +418,7 @@ export function App() {
               </p>
             )}
 
-            <h2>Trains</h2>
+            <h2>Trains and SeaBus</h2>
             <p className="note">Estimated from the timetable, so delays don't show.</p>
             {trainData?.message && <p className="note warn">{trainData.message}</p>}
             <ul>

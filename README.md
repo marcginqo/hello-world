@@ -5,13 +5,13 @@ I'm a Qlik Solutions Developer in Vancouver, Canada.
 
 ## Transit live
 
-A React map of buses, SkyTrain and West Coast Express across Metro Vancouver and the Fraser Valley.
+A React map of buses, SkyTrain, West Coast Express and SeaBus across Metro Vancouver and the Fraser Valley.
 
 | On the map | Source | Positions |
 |---|---|---|
 | Metro Vancouver buses | TransLink GTFS-Realtime V3 (needs a free key) | Live GPS |
 | Fraser Valley buses | BC Transit GTFS-Realtime (no key) | Live GPS |
-| SkyTrain, West Coast Express | TransLink timetable | Estimated |
+| SkyTrain, West Coast Express, SeaBus | TransLink timetable | Estimated |
 
 No public live feed for the trains was found, so they are placed along the track by the timetable. Delays and disruptions don't show.
 
@@ -20,6 +20,8 @@ Tap a stop on a selected route, or any train station, for the next two arrivals 
 The app can be added to a phone's home screen. A service worker (`src/sw.js`) keeps a copy of the app itself, so it opens at once while a sleeping server wakes up; live data is never stored.
 
 **Rain radar** shows Environment Canada's radar pictures of the past hour, one every 6 minutes. The server fetches each picture once, only while someone has the radar open.
+
+The map opens on the user's location if the browser allows it; **Open on** in the list changes that to Vancouver. The position stays in the browser.
 
 **Near me** lists the closest stops, skipping those that offer nothing a closer one doesn't. The browser sends the server a position rounded to about 100 metres and sorts the stops itself. Favourite stops are kept in the browser.
 

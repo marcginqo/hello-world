@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import type { NearResponse, StopResponse, StopsResponse } from '../shared/types.ts';
-import { nearestFirst, type Position, rounded, usefulStops } from './nearby.ts';
+import { nearestFirst, rounded, usefulStops } from './nearby.ts';
 import type { Favourite } from './useFavourites.ts';
-import { useLocation } from './useLocation.ts';
+import type { UserLocation } from './useLocation.ts';
 import { usePolling } from './usePolling.ts';
 
 export type StopListKind = 'near' | 'favourites';
@@ -14,15 +14,14 @@ const SHOWN = 8;
 export interface StopListState {
   stops: StopResponse[];
   now: number;
-  position: Position | null;
   /** What to say instead of the stops, or null if they are there. */
   message: string | null;
   /** The timetable has been searched, so what is missing no longer exists. */
   complete: boolean;
 }
 
-export function useStopList(kind: StopListKind | null, favourites: Favourite[]): StopListState {
-  const { position, problem } = useLocation(kind === 'near');
+export function useStopList(kind: StopListKind | null, favourites: Favourite[], { position: here, problem }: UserLocation): StopListState {
+  const position = kind === 'near' ? here : null;
   const at = position && rounded(position);
   const { data: near, failed: nearFailed } = usePolling<NearResponse>(at && `/api/near?lon=${at.lon}&lat=${at.lat}`, 60);
   const ids = kind === 'favourites' ? favourites.map((f) => f.id)
@@ -49,5 +48,5 @@ export function useStopList(kind: StopListKind | null, favourites: Favourite[]):
     else if (kind === 'near' && near && (near.stops.length === 0 || data)) message = 'No stops with service within 3 km.';
     else if ((url && !data) || (kind === 'near' && !near)) message = 'Loading…';
   }
-  return { stops, now: data?.now ?? Date.now() / 1000, position, message, complete: !!data && !data.loading };
+  return { stops, now: data?.now ?? Date.now() / 1000, message, complete: !!data && !data.loading };
 }

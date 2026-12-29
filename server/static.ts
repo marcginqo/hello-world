@@ -179,7 +179,9 @@ const DAY_COLUMNS = [
 ];
 
 /** SkyTrain is type 1 and West Coast Express type 2. */
-export const isRail = (type: number) => type === 1 || type === 2;
+export const FERRY = 4;
+/** SkyTrain, West Coast Express and SeaBus: known by timetable only, and calling at stations. */
+export const isRail = (type: number) => type === 1 || type === 2 || type === FERRY;
 
 export function parseGtfsTime(value: string): number {
   const [h = 0, m = 0, s = 0] = value.trim().split(':').map(Number);

@@ -2,7 +2,7 @@ import type { LineStatus, ServiceAlert, StopResponse } from '../shared/types.ts'
 import { AlertIcon } from './AlertList.tsx';
 import { alertsAtStop } from './alerts.ts';
 import { Arrivals, TimesNote } from './Arrivals.tsx';
-import { distanceText, metresApart } from './nearby.ts';
+import { distanceText, metresApart, type Position } from './nearby.ts';
 import { Star } from './Star.tsx';
 import type { Theme } from './theme.ts';
 import type { Favourite } from './useFavourites.ts';
@@ -12,6 +12,7 @@ import { CloseButton } from './VehicleCard.tsx';
 interface Props {
   kind: StopListKind;
   list: StopListState;
+  position: Position | null;
   favourites: Favourite[];
   lines: LineStatus[];
   theme: Theme;
@@ -24,8 +25,8 @@ interface Props {
 /** Room for the busiest routes; tapping the stop shows the rest. */
 const ROUTES_SHOWN = 4;
 
-export function StopsCard({ kind, list, favourites, lines, theme, alerts, onStop, onFavourite, onClose }: Props) {
-  const { stops, now, position, message, complete } = list;
+export function StopsCard({ kind, list, position, favourites, lines, theme, alerts, onStop, onFavourite, onClose }: Props) {
+  const { stops, now, message, complete } = list;
   const isFavourite = (id: string) => favourites.some((f) => f.id === id);
   const gone = kind === 'favourites' && complete ? favourites.filter((f) => !stops.some((s) => s.id === f.id)) : [];
   const star = ({ id, name }: Favourite) => (

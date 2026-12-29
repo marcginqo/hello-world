@@ -24,13 +24,15 @@ export function searchAlerts(alerts: ServiceAlert[], query: string): ServiceAler
   return routes.length ? routes : alerts.filter((a) => [a.title, a.detail, ...a.places].join(' ').toLowerCase().includes(words));
 }
 
+const TRAINS = 'Trains, SeaBus and stations';
+
 /** Trains reach the most people, so they come first. */
 export function sections(alerts: ServiceAlert[]): { name: string; alerts: ServiceAlert[] }[] {
   const kind = (a: ServiceAlert) =>
-    a.routes.some((r) => r.lineId) || a.stops.some((s) => s.startsWith('station:')) ? 'Trains and stations'
+    a.routes.some((r) => r.lineId) || a.stops.some((s) => s.startsWith('station:')) ? TRAINS
       : a.stops.length ? 'Bus stops'
         : a.routes.length ? 'Bus routes' : 'General';
-  return ['General', 'Trains and stations', 'Bus routes', 'Bus stops']
+  return ['General', TRAINS, 'Bus routes', 'Bus stops']
     .map((name) => ({ name, alerts: alerts.filter((a) => kind(a) === name) }))
     .filter((s) => s.alerts.length > 0);
 }

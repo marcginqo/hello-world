@@ -9,7 +9,7 @@ import type { Theme } from './theme.ts';
 export const STRIDE = 11;
 
 type RGB = [number, number, number];
-export type ModelKind = 'bus' | 'skytrain' | 'locomotive' | 'coach';
+export type ModelKind = 'bus' | 'skytrain' | 'locomotive' | 'coach' | 'seabus';
 
 export interface Model {
   solid: Float32Array;
@@ -17,7 +17,7 @@ export interface Model {
   light: Float32Array;
 }
 
-export const LENGTHS: Record<ModelKind, number> = { bus: 12, skytrain: 16.5, locomotive: 18, coach: 25 };
+export const LENGTHS: Record<ModelKind, number> = { bus: 12, skytrain: 16.5, locomotive: 18, coach: 25, seabus: 34 };
 /** Gap between coupled cars. */
 export const COUPLING = 0.8;
 
@@ -121,6 +121,18 @@ export function buildModel(kind: ModelKind, color: RGB, ends: { front: boolean; 
     m.box(-half + (ends.back ? 0.2 : 0), half - (ends.front ? 0.2 : 0), 1.3, 1.35, 3.1, WHITE, 0, ends.front ? 1.3 : 0, ends.back ? 1.3 : 0);
     m.box(-half + 2, half - 2, 0.8, 3.1, 3.3, shade(WHITE, 0.75));
     m.windows(-half + 1.6, half - 1.6, 1.3, 1.6, 2.5, 1.7, 0.4);
+  } else if (kind === 'seabus') {
+    // Two hulls, and the same at both ends: it never turns around.
+    for (const y of [4.3, -4.3]) m.box(-half + 1, half - 1, 1.7, 0, 1.7, DARK, 0, -0.8, -0.8, y);
+    m.box(-half, half, 6.2, 1.6, 2.5, color);
+    m.box(-half + 1.5, half - 1.5, 5.8, 2.5, 5.2, WHITE, 0, 1.2, 1.2);
+    m.windows(-half + 3.4, half - 3.4, 5.8, 3.1, 4.4, 2.2, 0.4);
+    m.box(half - 2.5, half - 1.7, 4.6, 3.1, 4.4, m.glass, 1, 0.5);
+    m.box(-half + 1.7, -half + 2.5, 4.6, 3.1, 4.4, m.glass, 1, 0, 0.5);
+    m.box(-half + 4, half - 4, 4.6, 5.2, 5.5, shade(WHITE, 0.75));
+    m.box(-3, 3, 2.4, 5.5, 7.9, WHITE, 0, 0.6, 0.6);
+    m.box(-2.7, 2.7, 2.44, 6.4, 7.3, m.glass, 1, 0.2, 0.2);
+    m.box(-0.2, 0.2, 0.2, 7.9, 11, shade(color, 1.2));
   } else if (kind === 'locomotive') {
     m.box(-half + 1, half - 1, 1.2, 0.2, 1, DARK);
     m.box(-half, half - 4.5, 1.45, 1, 4.3, color);
@@ -137,10 +149,12 @@ export function buildModel(kind: ModelKind, color: RGB, ends: { front: boolean; 
   }
   if (kind !== 'bus') {
     const z = kind === 'skytrain' ? 1 : 1.3;
-    if (ends.front) m.lamps(half + 0.03, 1.3, z, HEAD, 0.22);
-    if (ends.back) m.lamps(-half - 0.03, 1.3, z, TAIL, 0.22);
+    const side = kind === 'seabus' ? 5.6 : 1.3;
+    const height = kind === 'seabus' ? 2.1 : z;
+    if (ends.front) m.lamps(half + 0.03, side, height, HEAD, 0.22);
+    if (ends.back) m.lamps(-half - 0.03, side, height, TAIL, 0.22);
   }
-  halo(light, half + (kind === 'bus' ? 0 : COUPLING / 2), 1.2, night ? color : [0, 0, 0], 0.3, night ? 5 : 1.6, ends);
-  if (night && ends.front) headlights(light, half, 1.1);
+  halo(light, half + (kind === 'bus' ? 0 : COUPLING / 2), kind === 'seabus' ? 5.8 : 1.2, night ? color : [0, 0, 0], 0.3, night ? 5 : 1.6, ends);
+  if (night && ends.front) headlights(light, half, kind === 'seabus' ? 4 : 1.1);
   return { solid: new Float32Array(m.data), light: new Float32Array(light.data) };
 }
