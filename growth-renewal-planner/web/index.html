@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Growth and renewal planner</title>
+<meta name="claude:search" content="Map-based planning tool for the City of Burnaby. Ranks streets where old sewer mains, old water mains and planned housing growth overlap, so both pipes can be replaced in one dig. People adjust scoring weights, cut-offs, growth scenarios and unit costs, trace sewage downstream from any address, and export a ranked project list. Full-screen map with a side panel.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="panel">
+  <header>
+    <h1>Growth and renewal planner</h1>
+    <p>Where Burnaby could replace an old sewer and an old water main in one dig, before growth arrives.</p>
+  </header>
+
+  <div class="search">
+    <label class="hide" for="search">Find an address</label>
+    <input id="search" type="search" placeholder="Find an address to trace its sewer" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="matches">
+    <ul id="matches" role="listbox" hidden></ul>
+  </div>
+
+  <dl id="totals">
+    <div><dt>Projects</dt><dd id="t-count">–</dd></div>
+    <div><dt>Sewer length</dt><dd id="t-length">–</dd></div>
+    <div><dt>Assumed cost</dt><dd id="t-cost">–</dd></div>
+  </dl>
+
+  <nav role="tablist" aria-label="Planner sections">
+    <button role="tab" id="tab-projects" aria-controls="projects" aria-selected="true">Projects</button>
+    <button role="tab" id="tab-scoring" aria-controls="scoring" aria-selected="false">Scoring</button>
+    <button role="tab" id="tab-growth" aria-controls="growth" aria-selected="false">Growth</button>
+    <button role="tab" id="tab-costs" aria-controls="costs" aria-selected="false">Costs</button>
+    <button role="tab" id="tab-about" aria-controls="about" aria-selected="false">Method</button>
+  </nav>
+
+  <section id="projects" role="tabpanel" aria-labelledby="tab-projects">
+    <div class="bar">
+      <label for="sort">Rank by</label>
+      <select id="sort">
+        <option value="benefit">Score and length together</option>
+        <option value="score">Highest score</option>
+        <option value="length">Longest</option>
+        <option value="growth">Most growth nearby</option>
+        <option value="cost">Lowest cost</option>
+      </select>
+    </div>
+    <ol id="list"></ol>
+    <button id="more" class="plain" hidden>Show more</button>
+    <div class="bar exports">
+      <button id="csv">Download CSV</button>
+      <button id="geojson">Download GeoJSON</button>
+    </div>
+    <p id="saved" role="status"></p>
+  </section>
+
+  <section id="scoring" role="tabpanel" aria-labelledby="tab-scoring" hidden>
+    <h2>What makes a project</h2>
+    <p>A sewer main joins the project list only if it passes every cut-off.</p>
+    <div id="cutoffs"></div>
+    <h2>What raises its score</h2>
+    <p>Weights are relative. Set one to zero to ignore it.</p>
+    <div id="weights"></div>
+    <button class="plain" data-reset="cutoffs weights">Reset scoring</button>
+  </section>
+
+  <section id="growth" role="tabpanel" aria-labelledby="tab-growth" hidden>
+    <h2>Growth scenario</h2>
+    <div id="presets" class="chips"></div>
+    <div id="growth-inputs"></div>
+    <p>Density is relative to the floor area assumed for each building type. Changing it shifts where the added people go. The total stays the same.</p>
+    <h2>Where the added people go</h2>
+    <div id="areas"></div>
+    <button class="plain" data-reset="growth">Reset growth</button>
+  </section>
+
+  <section id="costs" role="tabpanel" aria-labelledby="tab-costs" hidden>
+    <h2>Placeholder rates</h2>
+    <p>Burnaby publishes no cost data. These numbers are made up to show how the ranking works. Replace them with your own before using any total.</p>
+    <div id="cost-inputs"></div>
+    <button class="plain" data-reset="costs">Reset rates</button>
+  </section>
+
+  <section id="about" role="tabpanel" aria-labelledby="tab-about" hidden>
+    <h2>Read this as “look here first”</h2>
+    <p>This is a screening tool. The open data has no pipe breaks, camera inspections or flow measurements, so a high score is a reason to inspect a pipe. It does not show that the pipe is failing.</p>
+    <h2>How it works</h2>
+    <ul>
+      <li><b>Growth.</b> The city-wide increase is shared between lots by unused room under the Burnaby 2050 land use plan. Floor area allowed per lot is assumed from the plan's building types. Existing floor area comes from building footprints and heights.</li>
+      <li><b>Growth near a pipe.</b> Added people per hectare on lots within 100 m of the main.</li>
+      <li><b>Sewer connections.</b> <span id="a-links"></span></li>
+      <li><b>Tracing.</b> Follows the city's upstream and downstream manhole numbers. Where flow can split, it follows the larger pipe. Traces stop where the city's data stops.</li>
+      <li><b>Age.</b> Rises from 0 at 20 years to full score at 80 years.</li>
+      <li><b>Old water main.</b> Cast iron or asbestos cement.</li>
+      <li><b>Pipe material.</b> Assumed concern, highest for asbestos cement and lowest for plastic.</li>
+      <li><b>Projects.</b> Qualifying mains whose ends are within 60 m of each other are grouped.</li>
+      <li><b>Cost.</b> Sewer length times its rate, plus the old water main length alongside times its rate, less the shared-dig saving on the water main.</li>
+    </ul>
+    <h2>Estimated capacity is rough</h2>
+    <p>It compares assumed peak flow with the pipe's full-flow capacity. It assumes 300 litres per person per day, 0.13 litres per second of groundwater and rain per hectare, and 3 litres per day per square metre of commercial or industrial floor. Pumped mains and anything downstream of a combined sewer show no estimate.</p>
+    <h2>Data</h2>
+    <p><span id="a-built"></span> Contains information licensed under the <a href="https://data.burnaby.ca/pages/open-government-licence">Open Government Licence – Burnaby</a>. Current population is the 2021 Census count of 249,125. The default 56% growth is the city's figure for 2050, <a href="https://cmhc-schl.gc.ca/en/observer/2026/qa-karin-hung-city-burnaby-bc">as given to CMHC</a>. This tool is not a City of Burnaby product.</p>
+  </section>
+</main>
+
+<div id="stage">
+  <div id="map" aria-label="Map of Burnaby sewer mains"></div>
+  <div id="controls">
+    <label for="colour">Colour pipes by</label>
+    <select id="colour">
+      <option value="score">Score</option>
+      <option value="age">Age</option>
+      <option value="growth">Growth nearby</option>
+      <option value="capacity">Estimated capacity use</option>
+    </select>
+    <div id="legend"></div>
+    <label class="check"><input type="checkbox" id="show-water"> Old water mains</label>
+  </div>
+  <aside id="detail" hidden aria-live="polite"></aside>
+  <p id="loading" role="status">Loading pipes and lots…</p>
+</div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
