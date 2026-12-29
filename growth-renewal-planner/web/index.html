@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Growth and renewal planner</title>
-<meta name="claude:search" content="Map-based planning tool for the City of Burnaby. Ranks streets where old sewer mains, old water mains and planned housing growth overlap, so both pipes can be replaced in one dig. People adjust scoring weights, cut-offs, growth scenarios and unit costs, trace sewage downstream from any address, and export a ranked project list. Full-screen map with a side panel.">
+<meta name="claude:search" content="Map-based planning tool for the City of Burnaby. Ranks streets where old sewer mains, old water mains and planned housing growth overlap, so both pipes can be replaced in one dig. A timeline shows the year each project is needed. People adjust scoring weights, cut-offs, growth scenarios and unit costs, trace sewage downstream from any address, and export a ranked project list. Full-screen map with a side panel.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
@@ -29,6 +29,12 @@
     <div><dt>Assumed cost</dt><dd id="t-cost">–</dd></div>
   </dl>
 
+  <div id="timeline">
+    <label for="year">Show projects needed by<output id="year-o">2050</output></label>
+    <div id="years" aria-hidden="true"></div>
+    <input type="range" id="year" step="1">
+  </div>
+
   <nav role="tablist" aria-label="Planner sections">
     <button role="tab" id="tab-projects" aria-controls="projects" aria-selected="true">Projects</button>
     <button role="tab" id="tab-scoring" aria-controls="scoring" aria-selected="false">Scoring</button>
@@ -42,6 +48,7 @@
       <label for="sort">Rank by</label>
       <select id="sort">
         <option value="benefit">Score and length together</option>
+        <option value="needed">Needed soonest</option>
         <option value="score">Highest score</option>
         <option value="length">Longest</option>
         <option value="growth">Most growth nearby</option>
@@ -71,8 +78,8 @@
     <h2>Growth scenario</h2>
     <div id="presets" class="chips"></div>
     <div id="growth-inputs"></div>
-    <p>Density is relative to the floor area assumed for each building type. Changing it shifts where the added people go. The total stays the same.</p>
-    <h2>Where the added people go</h2>
+    <p>Density is relative to the floor area assumed for each building type. Changing it shifts where the added people go. The city total stays the same.</p>
+    <h2>Where people are added by 2050</h2>
     <div id="areas"></div>
     <button class="plain" data-reset="growth">Reset growth</button>
   </section>
@@ -91,6 +98,8 @@
     <ul>
       <li><b>Growth.</b> The city-wide increase is shared between lots by unused room under the Burnaby 2050 land use plan. Floor area allowed per lot is assumed from the plan's building types. Existing floor area comes from building footprints and heights.</li>
       <li><b>Growth near a pipe.</b> Added people per hectare on lots within 100 m of the main.</li>
+      <li><b>Needed by.</b> Growth is assumed to arrive in a straight line from this year. A main is needed by the year its nearby growth reaches the trigger. A project takes the earliest year among its mains. The 30 people per hectare trigger is an assumption.</li>
+      <li><b>Growth timing score.</b> 100 if the trigger is reached now, falling to 0 in 2050 or later.</li>
       <li><b>Sewer connections.</b> <span id="a-links"></span></li>
       <li><b>Tracing.</b> Follows the city's upstream and downstream manhole numbers. Where flow can split, it follows the larger pipe. Traces stop where the city's data stops.</li>
       <li><b>Age.</b> Rises from 0 at 20 years to full score at 80 years.</li>
@@ -113,8 +122,8 @@
     <select id="colour">
       <option value="score">Score</option>
       <option value="age">Age</option>
-      <option value="growth">Growth nearby</option>
-      <option value="capacity">Estimated capacity use</option>
+      <option value="growth">Growth by the year shown</option>
+      <option value="capacity">Capacity use, year shown</option>
     </select>
     <div id="legend"></div>
     <label class="check"><input type="checkbox" id="show-water"> Old water mains</label>

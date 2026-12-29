@@ -45,6 +45,14 @@ button:hover { background: var(--fill) }
 #totals dt { font-size: 14px; color: var(--soft) }
 #totals dd { margin: 0; font: 700 28px/1.1 var(--head); font-variant-numeric: tabular-nums }
 
+#timeline { margin-bottom: 8px }
+#timeline label { display: flex; justify-content: space-between; font-weight: 500 }
+#timeline output { font: 700 20px/1.2 var(--head) }
+#years { display: flex; align-items: flex-end; gap: 2px; height: 44px; margin-top: 6px; border-bottom: 1px solid var(--rule) }
+#years i { flex: 1; background: var(--pink); border-radius: 2px 2px 0 0 }
+#years .later { opacity: .3 }
+#timeline input { width: 100%; height: 32px; margin: 0; accent-color: var(--pink) }
+
 [role=tablist] { display: flex; border-bottom: 1px solid var(--rule); margin-bottom: 16px }
 [role=tab] { flex: 1 1 auto; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 0 4px; font-weight: 500; font-size: 15px }
 [role=tab][aria-selected=true] { border-color: var(--pink) }

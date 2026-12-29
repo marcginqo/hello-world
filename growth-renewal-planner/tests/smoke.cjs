@@ -40,11 +40,23 @@ const PORT = 8099, shots = process.argv[2];
       assert.match(await text(page, 'detail'), /6450 Telford Av[\s\S]*Mains downstream/);
       await shot(page, 'trace');
 
+      await page.locator('#year').fill('2035');
+      await page.waitForTimeout(500);
+      const soon = +(await text(page, 't-count'));
+      assert.ok(soon > 0 && soon < count, `${soon} needed by 2035, ${count} by 2050`);
+      await page.click('#close');
+      await page.waitForTimeout(500);
+      await shot(page, 'timeline');
+      await page.locator('#year').fill('2050');
+
       await page.click('#tab-growth');
-      await page.click('text=Half the pace');
+      await page.click('text=Half the growth');
       await page.waitForTimeout(400);
       assert.equal(await page.inputValue('#growth-percent'), '28');
+      assert.ok(+(await text(page, 't-count')) < count, 'less growth means fewer projects');
       await shot(page, 'growth');
+      await page.click('text=City plan pace');
+      await page.waitForTimeout(300);
 
       await page.click('#tab-scoring');
       await page.locator('#cutoffs-before').fill('1960');

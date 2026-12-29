@@ -39,7 +39,8 @@ All of these are assumptions, not city figures. Weights, cut-offs, densities and
 | Assumption | Value |
 |---|---|
 | Floor area ratio by plan designation | 0.7 (up to 4 units) to 7.5 (40+ storeys) |
-| Growth | 56% by 2050, shared by unused floor area |
+| Growth | 56% by 2050, arriving in a straight line, shared by unused floor area |
+| Growth trigger | 30 added people per hectare within 100 m sets the "needed by" year |
 | Existing floor area | Footprint times height, 3 m per storey |
 | Material concern | 1.0 asbestos cement to 0.1 plastic |
 | Sewage | 300 L per person per day, Harmon peaking |

@@ -50,7 +50,7 @@ test('only parcels within the radius are matched', () => {
 });
 
 test('adjoining priority mains form one project; a gap splits them', () => {
-  const all = settings({ cutoffs: { growthTop: 100 } });
+  const all = settings({});
   const d = tiny();
   d.near = [[0], [0], [0]];
   assert.deepEqual(M.evaluate(d, all, 2026).projects.map((p) => p.mains), [[0, 1, 2]]);
@@ -62,9 +62,23 @@ test('adjoining priority mains form one project; a gap splits them', () => {
 test('projects shorter than the minimum are dropped and unmarked', () => {
   const d = tiny();
   d.near = [[0], [0], [0]];
-  const r = M.evaluate(d, settings({ cutoffs: { growthTop: 100, minLength: 300 } }), 2026);
+  const r = M.evaluate(d, settings({ cutoffs: { minLength: 300 } }), 2026);
   assert.equal(r.projects.length, 0);
   assert.ok(r.segments.every((s) => !s.priority));
+});
+
+test('growth timing: half the growth takes twice as long to reach the trigger', () => {
+  assert.equal(M.neededYear(60, 30, 24, 2026), 2038);
+  assert.equal(M.neededYear(30, 30, 24, 2026), 2050);
+  assert.equal(M.neededYear(29, 30, 24, 2026), null);
+  assert.equal(M.neededYear(0, 0, 24, 2026), null);
+});
+
+test('growth pace: early growth is complete by the horizon, late growth is partial', () => {
+  assert.deepEqual(M.growthPace({ by: 2040 }, 2026), { years: 14, share: 1 });
+  assert.deepEqual(M.growthPace({ by: 2074 }, 2026), { years: 24, share: 0.5 });
+  assert.equal(M.arrived({ by: 2040 }, 2026, 2033), 0.5);
+  assert.equal(M.arrived({ by: 2040 }, 2026, 2045), 1);
 });
 
 test('cost applies the shared-dig saving to the water share only', () => {
@@ -75,7 +89,7 @@ test('cost applies the shared-dig saving to the water share only', () => {
 });
 
 test('CSV quotes commas and quotes', () => {
-  const csv = M.toCsv([{ id: 'X', street: 'A, "B"', area: '', mains: [1], length: 1, waterLength: 1, oldest: 1960, score: 1, density: 1, cost: 1, saving: 0 }]);
+  const csv = M.toCsv([{ needed: 2030, id: 'X', street: 'A, "B"', area: '', mains: [1], length: 1, waterLength: 1, oldest: 1960, score: 1, density: 1, cost: 1, saving: 0 }]);
   assert.match(csv, /"A, ""B"""/);
 });
 
@@ -97,4 +111,18 @@ test('real data: every trace ends, and results are sane', () => {
   const over = (f, k) => mains.reduce((a, m, i) => a + (r.segments[i].use[f] > k ? m.length : 0), 0) / 1000;
   console.log({ prepareMs: t1 - t0, evaluateMs: t2 - t1, km, projects: r.projects.length, over70now: over('now', 0.7), over70later: over('later', 0.7), estimatedKm: mains.reduce((a, m, i) => a + (r.segments[i].use.now != null ? m.length : 0), 0) / 1000, totalKm: mains.reduce((a, m) => a + m.length, 0) / 1000, pre1970: mains.reduce((a, m) => a + (m.year < 1970 ? m.length : 0), 0) / 1000 });
   console.table([...r.projects].sort(M.SORTS.benefit).slice(0, 8).map((p) => ({ s: p.street, a: p.area, n: p.mains.length, len: p.length, score: p.score, cost: p.cost })));
+});
+
+test('real data: pace changes the years, the list and the ranking', () => {
+  const data = M.prepare(M.parseMains(load('mains')), M.parseParcels(load('parcels')));
+  const run = (growth) => M.evaluate(data, settings({ growth }), 2026).projects.sort(M.SORTS.benefit);
+  const plan = run({}), early = run({ by: 2040 }), half = run({ percent: 28 }), none = run({ percent: 0 });
+  const km = (ps) => ps.reduce((a, p) => a + p.length, 0) / 1000;
+  const show = (ps) => [ps.length, km(ps).toFixed(1), ps.filter((p) => p.needed <= 2035).length, ps.slice(0, 6).map((p) => `${p.street} ${p.needed}`).join(', ')].join(' | ');
+  console.log(['plan', plan, 'early', early, 'half', half].map((x) => (typeof x === 'string' ? x : show(x))).join('\n'));
+  assert.ok(plan.every((p) => p.needed >= 2026 && p.needed <= 2050));
+  assert.ok(km(half) < km(plan));
+  assert.ok(early[0].needed < plan.find((p) => p.id === early[0].id).needed);
+  assert.equal(none.length, 0);
+  assert.notDeepEqual(half.slice(0, 10).map((p) => p.id), plan.slice(0, 10).map((p) => p.id));
 });

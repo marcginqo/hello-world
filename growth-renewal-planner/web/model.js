@@ -1,5 +1,6 @@
 // The planner's calculations. No DOM and no map here, so it can be tested in Node.
 
+export const HORIZON = 2050; // last year of the Burnaby 2050 plan and of the timeline
 export const POPULATION = 249125; // City of Burnaby, 2021 Census
 
 // Assumed floor area ratio for each 2050 plan designation.
@@ -14,8 +15,8 @@ export const HOUSING_NAMES = { S4: 'Multiplex, up to 4 homes', S6: 'Multiplex, u
 
 export const DEFAULTS = {
   weights: { age: 30, material: 15, water: 20, growth: 25, capacity: 10 },
-  cutoffs: { before: 1970, distance: 15, share: 50, growthTop: 25, minLength: 50 },
-  growth: { percent: 56, small: 100, low: 100, tower: 100 },
+  cutoffs: { before: 1970, distance: 15, share: 50, trigger: 30, minLength: 50 },
+  growth: { percent: 56, by: 2050, small: 100, low: 100, tower: 100 },
   flow: { litres: 300, inflow: 0.13, nonres: 3 },
   // Placeholder dollars per metre. Burnaby publishes no cost data.
   costs: { sewerSmall: 1800, sewerMedium: 2400, sewerLarge: 3600, water: 1500, saving: 20 },
@@ -109,15 +110,31 @@ export function prepare(mains, parcels) {
   return { mains, parcels, order, combinedAbove, near: parcelsNear(mains, parcels) };
 }
 
+// Growth runs in a straight line from this year to `by`. `share` is how much of it
+// has arrived by HORIZON, and `years` is how long that part takes.
+export function growthPace(growth, thisYear) {
+  const total = Math.max(1, growth.by - thisYear);
+  const years = Math.max(1, Math.min(total, HORIZON - thisYear));
+  return { years, share: Math.min(1, years / total) };
+}
+
+// Share of the growth due by HORIZON that has arrived by `year`.
+export const arrived = (growth, thisYear, year) => clamp((year - thisYear) / growthPace(growth, thisYear).years);
+
+// When added density reaches the trigger, as a fractional year, or null if not by HORIZON.
+export function neededYear(density, trigger, years, thisYear) {
+  return density > 0 && density >= trigger ? thisYear + (years * trigger) / density : null;
+}
+
 // Extra people per parcel: the city total, shared by unused plan capacity.
-export function allocateGrowth(parcels, growth) {
+export function allocateGrowth(parcels, growth, share = 1) {
   const room = parcels.map((p) => {
     if (!p.code) return 0;
     const density = growth[GROUP[p.code]] / 100;
     return Math.max(0, FLOOR_RATIO[p.code] * density * p.area - p.homes);
   });
   const total = room.reduce((a, b) => a + b, 0);
-  const people = (POPULATION * growth.percent) / 100;
+  const people = ((POPULATION * growth.percent) / 100) * share;
   return room.map((r) => (total ? (r / total) * people : 0));
 }
 
@@ -157,11 +174,6 @@ export function capacityUse(data, added, flow) {
   });
 }
 
-function quantile(values, q) {
-  const s = Float64Array.from(values).sort();
-  return s[Math.min(s.length - 1, Math.floor(q * s.length))];
-}
-
 export function sewerRate(diameter, costs) {
   if (diameter && diameter > 375) return costs.sewerLarge;
   return diameter && diameter > 200 ? costs.sewerMedium : costs.sewerSmall;
@@ -176,20 +188,20 @@ export function segmentCost(main, distance, costs) {
 export function evaluate(data, settings, thisYear) {
   const { mains, parcels, near } = data;
   const { weights, cutoffs, growth, flow } = settings;
-  const added = allocateGrowth(parcels, growth);
+  const { years, share } = growthPace(growth, thisYear);
+  const added = allocateGrowth(parcels, growth, share);
   const use = capacityUse(data, added, flow);
   const density = mains.map((m, i) => {
     const hectares = (2 * NEAR * m.length + Math.PI * NEAR ** 2) / 10000;
     return near[i].reduce((a, p) => a + added[p], 0) / hectares;
   });
-  const top = quantile(density, 0.95) || 1;
-  const growthCut = quantile(density, 1 - cutoffs.growthTop / 100);
   const segments = mains.map((m, i) => {
+    const needed = neededYear(density[i], cutoffs.trigger, years, thisYear);
     const parts = {
       age: m.year == null ? null : clamp((thisYear - m.year - 20) / 60),
       material: materialConcern(m.material),
       water: m.near[cutoffs.distance],
-      growth: clamp(density[i] / top),
+      growth: needed == null ? 0 : clamp(1 - (needed - thisYear) / Math.max(1, HORIZON - thisYear)), // sooner is higher
       capacity: use[i].later == null ? null : clamp(use[i].later),
     };
     let sum = 0, total = 0;
@@ -198,9 +210,8 @@ export function evaluate(data, settings, thisYear) {
       sum += parts[k] * weights[k];
       total += weights[k];
     }
-    const priority = m.year != null && m.year < cutoffs.before && m.near[cutoffs.distance] * 100 >= cutoffs.share
-      && density[i] > 0 && density[i] >= growthCut;
-    return { parts, score: total ? (100 * sum) / total : 0, density: density[i], use: use[i], priority };
+    const priority = m.year != null && m.year < cutoffs.before && m.near[cutoffs.distance] * 100 >= cutoffs.share && needed != null;
+    return { parts, score: total ? (100 * sum) / total : 0, density: density[i], needed, use: use[i], priority };
   });
   const projects = bundle(data, segments, settings).filter((p) => p.length >= cutoffs.minLength);
   const kept = new Set(projects.flatMap((p) => p.mains));
@@ -248,6 +259,7 @@ export function bundle({ mains }, segments, { cutoffs, costs }) {
       mains: group.map((m) => m.index), length, score, benefit: (score * length) / 100,
       waterLength: group.reduce((a, m) => a + m.length * m.near[cutoffs.distance], 0),
       density: mean((m) => segments[m.index].density),
+      needed: Math.floor(Math.min(...group.map((m) => segments[m.index].needed))),
       oldest: Math.min(...group.map((m) => m.year)),
       cost: together, saving: separate - together,
     };
@@ -256,6 +268,7 @@ export function bundle({ mains }, segments, { cutoffs, costs }) {
 
 export const SORTS = {
   benefit: (a, b) => b.benefit - a.benefit,
+  needed: (a, b) => a.needed - b.needed || b.benefit - a.benefit,
   score: (a, b) => b.score - a.score,
   length: (a, b) => b.length - a.length,
   cost: (a, b) => a.cost - b.cost,
@@ -267,8 +280,8 @@ export function toCsv(projects) {
     const s = String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ['rank', 'project_id', 'street', 'plan_area', 'segments', 'sewer_length_m', 'old_water_main_length_m', 'oldest_install_year', 'score', 'added_people_per_ha', 'assumed_cost', 'assumed_shared_dig_saving'];
-  const rows = projects.map((p, i) => [i + 1, p.id, p.street, p.area, p.mains.length, Math.round(p.length), Math.round(p.waterLength), p.oldest, p.score.toFixed(1), p.density.toFixed(1), Math.round(p.cost), Math.round(p.saving)]);
+  const head = ['rank', 'needed_by_year', 'project_id', 'street', 'plan_area', 'segments', 'sewer_length_m', 'old_water_main_length_m', 'oldest_install_year', 'score', 'added_people_per_ha', 'assumed_cost', 'assumed_shared_dig_saving'];
+  const rows = projects.map((p, i) => [i + 1, p.needed, p.id, p.street, p.area, p.mains.length, Math.round(p.length), Math.round(p.waterLength), p.oldest, p.score.toFixed(1), p.density.toFixed(1), Math.round(p.cost), Math.round(p.saving)]);
   return [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
@@ -278,7 +291,7 @@ export function toGeoJson(mains, segments, projects) {
     features: projects.flatMap((p, i) => p.mains.map((k) => ({
       type: 'Feature',
       geometry: { type: 'LineString', coordinates: mains[k].coords },
-      properties: { project_rank: i + 1, project_id: p.id, street: mains[k].street, plan_area: mains[k].area, main_id: mains[k].id, material: mains[k].material, diameter_mm: mains[k].diameter, install_year: mains[k].year, length_m: mains[k].length, score: +segments[k].score.toFixed(1), added_people_per_ha: +segments[k].density.toFixed(1), estimated_capacity_use: segments[k].use.later == null ? null : +segments[k].use.later.toFixed(2) },
+      properties: { project_rank: i + 1, project_id: p.id, project_needed_by: p.needed, street: mains[k].street, plan_area: mains[k].area, main_id: mains[k].id, material: mains[k].material, diameter_mm: mains[k].diameter, install_year: mains[k].year, length_m: mains[k].length, score: +segments[k].score.toFixed(1), added_people_per_ha: +segments[k].density.toFixed(1), estimated_capacity_use: segments[k].use.later == null ? null : +segments[k].use.later.toFixed(2) },
     }))),
   };
 }

@@ -10,27 +10,29 @@ const SAVE = 'growth-renewal-planner-1';
 const PAGE = 25;
 
 const PRESETS = [
-  ['City plan pace', { percent: 56, small: 100, low: 100, tower: 100 }],
-  ['Half the pace', { percent: 28, small: 100, low: 100, tower: 100 }],
-  ['Towers lead', { percent: 56, small: 50, low: 80, tower: 150 }],
-  ['Spread across lots', { percent: 56, small: 150, low: 120, tower: 50 }],
+  ['City plan pace', { percent: 56, by: 2050, small: 100, low: 100, tower: 100 }],
+  ['Ten years early', { percent: 56, by: 2040, small: 100, low: 100, tower: 100 }],
+  ['Half the growth', { percent: 28, by: 2050, small: 100, low: 100, tower: 100 }],
+  ['Towers lead', { percent: 56, by: 2050, small: 50, low: 80, tower: 150 }],
+  ['Spread across lots', { percent: 56, by: 2050, small: 150, low: 120, tower: 50 }],
 ];
 const FIELDS = {
   cutoffs: [
     ['before', 'Sewer installed before', 1940, 2000, 5, (v) => v],
     ['share', 'Length beside an old water main', 0, 100, 5, (v) => `at least ${v}%`],
-    ['growthTop', 'Growth nearby, compared with all mains', 5, 100, 5, (v) => (v === 100 ? 'any growth' : `top ${v}%`)],
+    ['trigger', 'Growth trigger, added people per hectare', 5, 150, 5, (v) => v],
     ['minLength', 'Shortest project', 0, 300, 10, (v) => (v ? `${v} m` : 'any length')],
   ],
   weights: [
     ['age', 'Pipe age', 0, 100, 5, (v) => v],
     ['material', 'Pipe material', 0, 100, 5, (v) => v],
     ['water', 'Old water main alongside', 0, 100, 5, (v) => v],
-    ['growth', 'Growth nearby', 0, 100, 5, (v) => v],
+    ['growth', 'How soon growth arrives', 0, 100, 5, (v) => v],
     ['capacity', 'Estimated capacity use', 0, 100, 5, (v) => v],
   ],
   growth: [
     ['percent', 'Population increase', 0, 100, 1, (v) => `${v}%, ${num(Math.round((M.POPULATION * v) / 100000) * 1000)} people`],
+    ['by', 'Reached by', 2035, 2060, 1, (v) => v],
     ['small', 'Density of small multiplex lots', 0, 200, 10, (v) => `${v}%`],
     ['low', 'Density of townhouses and low-rise', 0, 200, 10, (v) => `${v}%`],
     ['tower', 'Density of mid-rise and towers', 0, 200, 10, (v) => `${v}%`],
@@ -43,7 +45,7 @@ const COSTS = [
   ['water', 'Water main, $ per metre'],
   ['saving', 'Water main saving in a shared dig, %'],
 ];
-const PARTS = { age: 'Age', material: 'Material', water: 'Water main', growth: 'Growth', capacity: 'Capacity' };
+const PARTS = { age: 'Age', material: 'Material', water: 'Water main', growth: 'Growth timing', capacity: 'Capacity' };
 
 const merge = (saved) => {
   const s = structuredClone(M.DEFAULTS);
@@ -59,7 +61,7 @@ if (hot?.ready) hot.ready(start); else start(hot?.data);
 function start(restored) {
   const saved = restored?.settings ? restored : stored;
   const settings = merge(saved);
-  const view = { sort: M.SORTS[saved?.view?.sort] ? saved.view.sort : 'benefit', colour: 'score', tab: 'projects', shown: PAGE };
+  const view = { sort: M.SORTS[saved?.view?.sort] ? saved.view.sort : 'benefit', colour: 'score', tab: 'projects', shown: PAGE, year: Math.min(M.HORIZON, Math.max(YEAR, saved?.view?.year || M.HORIZON)) };
   let data, result, ranked = [], map, lots = null, ready = false;
   let picked = null; // { type: 'project' | 'main' | 'parcel', id }
 
@@ -85,9 +87,12 @@ function start(restored) {
   function changed() {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      try { localStorage.setItem(SAVE, JSON.stringify({ settings, view: { sort: view.sort } })); } catch { /* keep working without saving */ }
+      remember();
       recompute();
     }, 60);
+  }
+  function remember() {
+    try { localStorage.setItem(SAVE, JSON.stringify({ settings, view: { sort: view.sort, year: view.year } })); } catch { /* keep working without saving */ }
   }
   $('panel').addEventListener('input', (e) => {
     const { group, key } = e.target.dataset;
@@ -139,6 +144,29 @@ function start(restored) {
   $('colour').addEventListener('change', (e) => { view.colour = e.target.value; paint(); drawLegend(); });
   $('show-water').addEventListener('change', () => map?.getLayer('water-old') && map.setLayoutProperty('water-old', 'visibility', $('show-water').checked ? 'visible' : 'none'));
 
+  // ---------- timeline ----------
+  $('year').min = YEAR;
+  $('year').max = M.HORIZON;
+  $('year').value = view.year;
+  $('year').addEventListener('input', (e) => {
+    view.year = +e.target.value;
+    view.shown = PAGE;
+    if (!result) return;
+    drawList();
+    paint();
+    drawLegend();
+    remember();
+  });
+  function drawTimeline() {
+    const metresIn = {};
+    for (const p of result.projects) metresIn[p.needed] = (metresIn[p.needed] || 0) + p.length;
+    const top = Math.max(1, ...Object.values(metresIn));
+    let html = '';
+    for (let y = YEAR; y <= M.HORIZON; y++) html += `<i title="${y}: ${metres(metresIn[y] || 0)}" class="${y > view.year ? 'later' : ''}" style="height:${(100 * (metresIn[y] || 0)) / top}%"></i>`;
+    $('years').innerHTML = html;
+    $('year-o').textContent = view.year;
+  }
+
   // ---------- results ----------
   function recompute() {
     if (!data) return;
@@ -151,15 +179,16 @@ function start(restored) {
     else if (picked) pick(picked);
   }
   function drawList() {
-    ranked = [...result.projects].sort(M.SORTS[view.sort]);
+    drawTimeline();
+    ranked = result.projects.filter((p) => p.needed <= view.year).sort(M.SORTS[view.sort]);
     const sum = (k) => ranked.reduce((a, p) => a + p[k], 0);
     $('t-count').textContent = num(ranked.length);
     $('t-length').textContent = metres(sum('length'));
     $('t-cost').textContent = money(sum('cost'));
     $('list').innerHTML = ranked.length ? ranked.slice(0, view.shown).map((p, i) => `<li><button data-project="${esc(p.id)}" aria-pressed="${picked?.type === 'project' && picked.id === p.id}">
       <span class="n">${i + 1}</span><span class="s">${esc(p.street)}</span><span class="v">${money(p.cost)}</span>
-      <span class="m">${esc(p.area || 'Outside plan areas')}, ${metres(p.length)}, score ${num(p.score)}</span></button></li>`).join('')
-      : '<li><p>No mains pass every cut-off. Loosen one in Scoring, or raise growth.</p></li>';
+      <span class="m">${esc(p.area || 'Outside plan areas')}, ${metres(p.length)}, score ${num(p.score)}, by ${p.needed}</span></button></li>`).join('')
+      : `<li><p>No projects are needed by ${view.year}. Move the year later, loosen a cut-off in Scoring, or raise growth.</p></li>`;
     $('more').hidden = ranked.length <= view.shown;
     $('csv').disabled = $('geojson').disabled = !ranked.length;
   }
@@ -185,7 +214,7 @@ function start(restored) {
       ['Distance', metres(pipes.reduce((a, m) => a + m.length, 0))],
       ['Narrowest pipe', sized.length ? `${Math.min(...sized.map((m) => m.diameter))} mm` : 'Unknown'],
       ['Oldest pipe', dated.length ? Math.min(...dated.map((m) => m.year)) : 'Unknown'],
-      ['Fullest pipe, future estimate', used.length ? percent(Math.max(...used)) : 'No estimate'],
+      ['Fullest pipe, 2050 estimate', used.length ? percent(Math.max(...used)) : 'No estimate'],
     ]);
   }
   function pick(next, zoom) {
@@ -196,8 +225,8 @@ function start(restored) {
       const p = result.projects.find((x) => x.id === next.id);
       path = p.mains;
       html = `<h2>${esc(p.street)}</h2><p>${esc(p.area || 'Outside plan areas')}. ${num(p.mains.length)} sewer main${p.mains.length > 1 ? 's' : ''} with an old water main alongside.</p>` + facts([
-        ['Score', num(p.score)], ['Sewer length', metres(p.length)], ['Old water main alongside', metres(p.waterLength)],
-        ['Oldest sewer', p.oldest], ['Added people per hectare', num(p.density)],
+        ['Needed by', p.needed], ['Score', num(p.score)], ['Sewer length', metres(p.length)], ['Old water main alongside', metres(p.waterLength)],
+        ['Oldest sewer', p.oldest], ['Added people per hectare by 2050', num(p.density)],
         ['Assumed cost, one dig', money(p.cost)], ['Assumed saving over two digs', money(p.saving)]]);
     } else if (next) {
       const parcel = next.type === 'parcel' ? data.parcels[next.id] : null;
@@ -207,13 +236,13 @@ function start(restored) {
       if (parcel) {
         html = `<h2>${esc(parcel.address || 'Lot without an address')}</h2>` + facts([
           ['2050 plan', parcel.landUse || 'Not designated'], ['Densest housing allowed', M.HOUSING_NAMES[parcel.code] || 'None assumed'], ['Lot size', `${num(parcel.area)} m²`],
-          ['Added people, this scenario', num(result.added[lot], 1)]]);
+          ['Added people by 2050', num(result.added[lot], 1)]]);
         html += start < 0 ? '<p>No sewer main found within 120 m of this lot.</p>'
           : `<p>${parcel.byService ? 'Connected by the city’s recorded service line.' : 'No service line on record, so this uses the nearest main.'}</p>${traceFacts(path)}`;
       } else {
         const m = data.mains[start], s = result.segments[start];
         html = `<h2>${esc(m.street || 'Sewer main')}</h2><p>${mainName(m)}, ${esc((M.MATERIAL_NAMES[m.material] || m.material || 'material unknown').toLowerCase().replace(/pvc|hdpe/, (x) => x.toUpperCase()))}, ${m.year ? `installed ${m.year}` : 'install date unknown'}. ${s.priority ? 'Part of a project.' : 'Not part of a project.'}</p>`
-          + facts([['Score', num(s.score)], ['Length', metres(m.length)], ['Estimated capacity use, today', percent(s.use.now)], ['Estimated capacity use, future', percent(s.use.later)]])
+          + facts([['Growth reaches trigger', s.needed == null ? 'Not by 2050' : Math.floor(s.needed)], ['Score', num(s.score)], ['Length', metres(m.length)], ['Estimated capacity use, today', percent(s.use.now)], ['Estimated capacity use, 2050', percent(s.use.later)]])
           + Object.entries(PARTS).map(([k, l]) => `<div class="row"><span>${l}</span><i style="width:${100 * (s.parts[k] ?? 0)}%"></i><span>${s.parts[k] == null ? 'No data' : num(100 * s.parts[k])}</span></div>`).join('')
           + `<p>Each part scores 0 to 100 before weighting.</p>${traceFacts(path)}`;
       }
@@ -309,7 +338,6 @@ function start(restored) {
   function style() {
     const c = inks();
     const width = (a, b, d) => ['interpolate', ['linear'], ['zoom'], 11, a, 14, b, 18, d];
-    const pri = ['==', ['feature-state', 'p'], 1];
     return {
       version: 8,
       sources,
@@ -324,7 +352,7 @@ function start(restored) {
         { id: 'areas', type: 'line', source: 'areas', paint: { 'line-color': c.edge, 'line-width': 0.8, 'line-dasharray': [3, 3], 'line-opacity': 0.6 } },
         { id: 'edge', type: 'line', source: 'boundary', paint: { 'line-color': c.edge, 'line-width': 1.2 } },
         { id: 'water-old', type: 'line', source: 'water', layout: { visibility: $('show-water').checked ? 'visible' : 'none' }, paint: { 'line-color': c.water, 'line-width': width(0.8, 2, 4), 'line-dasharray': [4, 1.5] } },
-        { id: 'priority', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.pink, 'line-opacity': ['case', pri, 1, 0], 'line-width': width(3.6, 9, 16) } },
+        { id: 'priority', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.pink, 'line-opacity': ['coalesce', ['feature-state', 'p'], 0], 'line-width': width(3.6, 9, 16) } },
         { id: 'mains', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['case', ['<', ['coalesce', ['feature-state', 'v'], -1], 0], c.none, ['interpolate', ['linear'], ['coalesce', ['feature-state', 'v'], 0], 0, c.low, 1, c.high]], 'line-width': width(0.9, 2.4, 6) } },
         { id: 'lot', type: 'fill', source: 'lot', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': c.trace, 'fill-opacity': 0.35 } },
         { id: 'lot-dot', type: 'circle', source: 'lot', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-color': c.trace, 'circle-radius': 6 } },
@@ -336,20 +364,23 @@ function start(restored) {
   }
   function paint() {
     if (!ready || !result) return;
+    const share = M.arrived(settings.growth, YEAR, view.year);
+    const use = view.colour === 'capacity' ? M.capacityUse(data, result.added.map((a) => a * share), settings.flow) : null;
+    const due = new Set(ranked.flatMap((p) => p.mains));
     const value = {
       score: (s) => s.score / 100,
       age: (s) => s.parts.age ?? -1,
-      growth: (s) => s.parts.growth,
-      capacity: (s) => s.parts.capacity ?? -1,
+      growth: (s) => Math.min(1, (s.density * share) / settings.cutoffs.trigger),
+      capacity: (s, i) => Math.min(1, use[i].later ?? -1),
     }[view.colour];
-    result.segments.forEach((s, id) => map.setFeatureState({ source: 'mains', id }, { v: value(s), p: s.priority ? 1 : 0 }));
+    result.segments.forEach((s, id) => map.setFeatureState({ source: 'mains', id }, { v: value(s, id), p: !s.priority ? 0 : due.has(id) ? 1 : 0.3 }));
   }
   function drawLegend() {
     const c = inks();
-    const [a, b] = { score: ['0', '100'], age: ['20 years or less', '80 or more'], growth: ['None', 'Most'], capacity: ['Empty', 'Full or over'] }[view.colour];
+    const [a, b] = { score: ['0', '100'], age: ['20 years or less', '80 or more'], growth: ['None', 'Trigger reached'], capacity: ['Empty', 'Full or over'] }[view.colour];
     $('legend').innerHTML = `<div class="ramp" style="background:linear-gradient(90deg,${c.low},${c.high})"></div><div class="ends"><span>${a}</span><span>${b}</span></div>
       ${view.colour === 'capacity' ? `<div class="key"><i style="background:${c.none}"></i>No estimate</div>` : ''}
-      <div class="key"><i style="background:${c.pink}"></i>In a project</div>`;
+      <div class="key"><i style="background:${c.pink}"></i>Project needed by ${view.year}</div>${view.year < M.HORIZON ? `<div class="key"><i style="background:${c.pink};opacity:.3"></i>Needed later</div>` : ''}`;
   }
   function restyle() {
     drawLegend();
