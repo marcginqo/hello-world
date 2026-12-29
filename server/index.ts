@@ -11,14 +11,12 @@ import { config } from './config.ts';
 import { DailyQuota } from './quota.ts';
 import { RailTimetable } from './rail.ts';
 import { BusFeed } from './realtime.ts';
-import { StaticFeed, type StaticData } from './static.ts';
+import type { StaticData } from './static.ts';
+import { bctransitStatic, translinkStatic } from './timetables.ts';
 
 const MAX_STOPS = 20;
 
 const epoch = () => Math.floor(Date.now() / 1000);
-
-const translinkStatic = new StaticFeed('translink', config.translink.staticUrl);
-const bctransitStatic = new StaticFeed('bctransit', config.bctransit.staticUrl);
 
 const { apiKey } = config.translink;
 const translink = new BusFeed({

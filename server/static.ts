@@ -1,10 +1,3 @@
-import { createWriteStream } from 'node:fs';
-import { mkdir, rename, rm, stat } from 'node:fs/promises';
-import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import type { ReadableStream } from 'node:stream/web';
-import { config } from './config.ts';
 import { readZipTables, type Row } from './csv.ts';
 import { smoothSchedule, type Schedule, type Shape } from './motion.ts';
 
@@ -20,11 +13,21 @@ export interface Trip {
   id: string;
   routeId: string;
   serviceId: string;
+  /** "0" or "1". */
+  direction: string;
   headsign: string;
   shapeId: string;
   /** Position and number of this trip's rows in StopTimes. */
   first: number;
   count: number;
+}
+
+export interface SavedStopTimes {
+  stopIds: string[];
+  times: Int32Array<ArrayBuffer>;
+  distances: Float32Array<ArrayBuffer>;
+  sequences: Uint16Array<ArrayBuffer>;
+  stops: Uint32Array<ArrayBuffer>;
 }
 
 /** Millions of rows, so kept in typed arrays: about 14 bytes each. */
@@ -35,8 +38,25 @@ export class StopTimes {
   private sequences = new Uint16Array(1 << 16);
   /** Index into stopIds, because the same few thousand stops keep coming back. */
   private stops = new Uint32Array(1 << 16);
-  private readonly stopIds: string[] = [];
-  private readonly stopIndex = new Map<string, number>();
+  private readonly stopIds: string[];
+  private readonly stopIndex: Map<string, number>;
+
+  constructor(saved?: SavedStopTimes) {
+    this.stopIds = saved?.stopIds ?? [];
+    this.stopIndex = new Map(this.stopIds.map((id, i) => [id, i]));
+    if (!saved) return;
+    ({ times: this.times, distances: this.distances, sequences: this.sequences, stops: this.stops } = saved);
+    this.length = this.times.length;
+  }
+
+  save(): SavedStopTimes {
+    const { length, stopIds } = this;
+    // Copies, without the room left for growing.
+    return {
+      stopIds, times: this.times.slice(0, length), distances: this.distances.slice(0, length),
+      sequences: this.sequences.slice(0, length), stops: this.stops.slice(0, length),
+    };
+  }
 
   push(time: number, distance: number, sequence: number, stopId: string) {
     let stop = this.stopIndex.get(stopId);
@@ -101,6 +121,13 @@ export class StopTimes {
     return Array.from({ length: count }, (_, i) => ({
       stopId: this.stopIds[this.stops[first + i]!]!, distance: this.distances[first + i]!,
     }));
+  }
+
+  /** A trip's stops with their exact timetable times, in order of time. */
+  callsOf({ first, count }: Pick<Trip, 'first' | 'count'>): RailTrip['stops'] {
+    return this.stopsOf({ first, count })
+      .map(({ stopId, distance }, i) => ({ stopId, distance, time: this.times[first + i]! }))
+      .sort((a, b) => a.time - b.time);
   }
 
   /** Distance of the stop with this sequence number, or null. */
@@ -174,6 +201,16 @@ export function tripFinder(inRowOrder: Trip[]) {
   };
 }
 
+/** Trains are few, so their trips are written out in full. */
+export function railTripsOf({ trips, routes, stopTimes }: Pick<StaticData, 'trips' | 'routes' | 'stopTimes'>): RailTrip[] {
+  return [...trips.values()]
+    .filter((trip) => trip.count > 1 && isRail(routes.get(trip.routeId)?.type ?? -1))
+    .map((trip) => {
+      const { id, routeId, serviceId, headsign, direction, shapeId } = trip;
+      return { id, routeId, serviceId, headsign, direction, shapeId, stops: stopTimes.callsOf(trip) };
+    });
+}
+
 export async function parseStatic(zipPath: string): Promise<StaticData> {
   const inRowOrder: Trip[] = [];
   // Keeps one copy of texts that thousands of trips repeat.
@@ -192,7 +229,6 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
     shapes: new Map(),
     calendar: { weekly: new Map(), added: new Map(), removed: new Map() },
   };
-  const rail = new Map<string, RailTrip>();
   let current: Trip | undefined;
   let currentId = '';
   const addDate = (map: Map<string, Set<string>>, row: Row) => {
@@ -233,19 +269,9 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
       addDate(row('exception_type') === '1' ? data.calendar.added : data.calendar.removed, row),
     'trips.txt': (row) => {
       const id = row('trip_id');
-      const routeId = row('route_id');
-      const headsign = row('trip_headsign');
-      const shapeId = row('shape_id');
       data.trips.set(id, {
-        id, routeId: shared(routeId), serviceId: shared(row('service_id')), headsign: shared(headsign), shapeId: shared(shapeId),
-        first: 0, count: 0,
-      });
-      if (!isRail(data.routes.get(routeId)?.type ?? -1)) return;
-      rail.set(id, {
-        id, routeId, headsign, shapeId,
-        serviceId: row('service_id'),
-        direction: row('direction_id'),
-        stops: [],
+        id, routeId: shared(row('route_id')), serviceId: shared(row('service_id')), direction: shared(row('direction_id')),
+        headsign: shared(row('trip_headsign')), shapeId: shared(row('shape_id')), first: 0, count: 0,
       });
     },
     'stop_times.txt': (row) => {
@@ -264,7 +290,6 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
       if (!current) return;
       current.count++;
       data.stopTimes.push(time, distance, Number(row('stop_sequence')), row('stop_id'));
-      rail.get(id)?.stops.push({ time, distance, stopId: row('stop_id') });
     },
     'shapes.txt': (row) => {
       const id = row('shape_id');
@@ -276,62 +301,6 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
     },
   });
 
-  data.railTrips = [...rail.values()].filter((t) => t.stops.length > 1);
-  for (const trip of data.railTrips) trip.stops.sort((a, b) => a.time - b.time);
+  data.railTrips = railTripsOf(data);
   return data;
-}
-
-const REFRESH_MS = 24 * 3600 * 1000;
-
-/** Keeps one agency's timetable on disk and in memory, refreshed daily. */
-export class StaticFeed {
-  data: StaticData | null = null;
-  error: string | null = null;
-  private readonly file: string;
-
-  constructor(private readonly name: string, private readonly url: string) {
-    this.file = path.join(config.cacheDir, `${name}.zip`);
-  }
-
-  async start(): Promise<void> {
-    await this.refresh();
-    // Retry hourly: refresh() only downloads once the cached copy is a day old.
-    setInterval(() => void this.refresh(), 3600 * 1000).unref();
-  }
-
-  private async refresh(): Promise<void> {
-    const age = await stat(this.file).then((s) => Date.now() - s.mtimeMs, () => Infinity);
-    let downloaded = false;
-    if (age > REFRESH_MS) {
-      try {
-        await this.download();
-        downloaded = true;
-      } catch (err) {
-        console.warn(`[${this.name}] timetable download failed: ${(err as Error).message}`);
-      }
-    }
-    if (this.data && !downloaded) return;
-    try {
-      const started = Date.now();
-      this.data = await parseStatic(this.file);
-      this.error = null;
-      console.log(
-        `[${this.name}] timetable loaded in ${Date.now() - started} ms: ` +
-          `${this.data.routes.size} routes, ${this.data.railTrips.length} rail trips`,
-      );
-    } catch (err) {
-      this.error = 'Timetable could not be loaded. The server retries every hour.';
-      console.error(`[${this.name}] ${(err as Error).message}`);
-      await rm(this.file, { force: true });
-    }
-  }
-
-  private async download(): Promise<void> {
-    await mkdir(config.cacheDir, { recursive: true });
-    const res = await fetch(this.url, { signal: AbortSignal.timeout(180_000) });
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-    const tmp = `${this.file}.tmp`;
-    await pipeline(Readable.fromWeb(res.body as ReadableStream), createWriteStream(tmp));
-    await rename(tmp, this.file);
-  }
 }

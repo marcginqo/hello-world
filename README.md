@@ -45,7 +45,7 @@ npm run dev            # http://localhost:5173
 
 Without a key everything works except TransLink buses. Get one at https://www.translink.ca/developer. The key stays on the server; `.env` is git-ignored.
 
-For production, `npm run build` then `npm start` serves the app and API together on port 8787.
+For production, `npm run build` then `npm start` serves the app and API together on port 8787. The build also downloads both timetables and stores them ready to use in `data/cache`, so the server has them within seconds of starting.
 
 ### Put it online with Render
 
@@ -59,7 +59,7 @@ The free plan sleeps after 15 minutes without visitors, and the next visit takes
 
 ### How it works
 
-- `server/` downloads both timetables daily, polls the bus feeds and works out train positions. All viewers share one cached copy, and feeds are only polled while someone is watching.
+- `server/` checks for newer timetables once its copy is a day old, polls the bus feeds and works out train positions. All viewers share one cached copy, and feeds are only polled while someone is watching.
 - `src/` is the React and MapLibre front end. The basemap is OpenFreeMap data in a style of its own (`mapStyle.ts`); `models.ts` and `VehicleLayer.ts` draw the 3D vehicles, and `camera.ts` holds the ride cameras.
 - `shared/` holds the API types and Pacific time handling. BC stayed on UTC-7 in November 2026, which older timezone data gets wrong.
 

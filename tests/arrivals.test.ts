@@ -13,7 +13,7 @@ const trips = [0, 10, 20, 30].map((minutes, i): Trip => {
   const first = stopTimes.length;
   stopTimes.push(NINE + minutes * 60, 0, 1, 'A');
   stopTimes.push(NINE + minutes * 60 + 300, 1, 2, 'B');
-  return { id: `t${i}`, routeId: 'r', serviceId: i === 2 ? 'never' : 'daily', headsign: '9 To B', shapeId: '', first, count: 2 };
+  return { id: `t${i}`, routeId: 'r', serviceId: i === 2 ? 'never' : 'daily', direction: '0', headsign: '9 To B', shapeId: '', first, count: 2 };
 });
 const place = (name: string) => ({ name, code: '50001', lat: 49, lon: -123, parent: '' });
 const data: StaticData = {

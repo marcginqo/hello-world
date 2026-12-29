@@ -44,7 +44,7 @@ export function useStopList(kind: StopListKind | null, favourites: Favourite[]):
     const loading = (kind === 'near' ? near?.loading : false) || data?.loading;
     if (kind === 'near' && problem) message = problem;
     else if (failed || nearFailed) message = "Can't reach the server. Retrying.";
-    else if (loading) message = 'The timetable is still loading. This can take a few minutes.';
+    else if (loading) message = 'The timetable is still loading. This can take a minute.';
     else if (kind === 'near' && !position) message = 'Finding your location…';
     else if (kind === 'near' && near && (near.stops.length === 0 || data)) message = 'No stops with service within 3 km.';
     else if (url && !data) message = 'Loading…';

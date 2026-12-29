@@ -10,8 +10,9 @@
     "dev": "concurrently -k -n api,web \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "node --env-file-if-exists=.env --import tsx server/index.ts",
     "dev:web": "vite",
-    "build": "tsc --noEmit && vite build",
-    "start": "node --env-file-if-exists=.env --import tsx server/index.ts",
+    "build": "tsc --noEmit && vite build && vite build --config vite.server.config.ts && npm run timetables",
+    "timetables": "node dist-server/prepare.js",
+    "start": "node --max-semi-space-size=2 --max-old-space-size=256 --env-file-if-exists=.env dist-server/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
