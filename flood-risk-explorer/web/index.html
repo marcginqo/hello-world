@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Burnaby flood explorer</title>
+<meta name="claude:search" content="Interactive flood and drainage risk map of Burnaby, BC. People pick a source of water (heavy rain, creeks or the Fraser River), move a slider for storm size or water level, and see which buildings could have water at their walls, which places to check first and which storm pipes are too small. Searching an address gives a short report. Full-screen map with shaded terrain, blue water and a side panel.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="panel">
+  <header>
+    <h1>Burnaby flood explorer</h1>
+    <div class="search">
+      <label class="hide" for="search">Find an address</label>
+      <input id="search" type="search" placeholder="Check an address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="matches">
+      <ul id="matches" role="listbox" hidden></ul>
+    </div>
+    <div id="sources" role="group" aria-label="Where the water comes from">
+      <button id="s-rain" data-source="rain">Heavy rain</button>
+      <button id="s-creek" data-source="creek">Creeks</button>
+      <button id="s-river" data-source="river">Fraser River</button>
+    </div>
+    <p id="headline" aria-live="polite"><strong id="count">–</strong> <span id="claim">Loading the ground model</span></p>
+  </header>
+
+  <section id="controls">
+    <div data-for="rain">
+      <label for="years">Storm size <output id="years-o"></output></label>
+      <input type="range" id="years" min="0" max="6" step="1">
+      <p class="note" id="storm-note"></p>
+      <label for="drains">Drains working <output id="drains-o"></output></label>
+      <input type="range" id="drains" min="0" max="100" step="5">
+      <p class="note">Leaves, debris and full pipes all cut what drains can take.</p>
+      <label for="climate">Climate</label>
+      <select id="climate"><option value="now">Today</option><option value="2055">2041 to 2070</option><option value="2085">2071 to 2100</option></select>
+    </div>
+    <div data-for="creek">
+      <label for="rise">Creeks and lakes rise by <output id="rise-o"></output></label>
+      <input type="range" id="rise" min="0" max="5" step="1">
+      <p class="note">Every creek rises by the same amount. Real creeks do not, so compare places instead of trusting one level.</p>
+    </div>
+    <div data-for="river">
+      <label for="level">River level <output id="level-o"></output></label>
+      <input type="range" id="level" min="0" max="6" step="1">
+      <p class="note">Height above the city's survey zero. In 2019 the city planned to raise its dike to <a href="https://www.vancouverisawesome.com/2019/06/14/raising-dike-fraser-river-future-floods-burnaby-bc/">3.9 m</a>.</p>
+      <label class="check"><input type="checkbox" id="dikes"> Let dikes and raised roads block water</label>
+      <p class="note" id="dike-note" hidden>The ground survey shows a way in at Glenlyon Creek at about 2.8 m. The dike there was finished in 2021, so the survey may be out of date or may miss a flood gate.</p>
+    </div>
+  </section>
+
+  <section id="results">
+    <div id="lists" role="group" aria-label="List">
+      <button id="l-places" data-list="places">Places to check</button>
+      <button id="l-pipes" data-list="pipes">Small storm pipes</button>
+    </div>
+    <p class="note" id="list-note"></p>
+    <ol id="list"></ol>
+    <button id="more" hidden>Show more</button>
+    <button id="csv">Download list as CSV</button>
+    <p class="note" id="saved" role="status"></p>
+  </section>
+
+  <section id="method">
+    <details>
+      <summary>How this works and what it leaves out</summary>
+      <p><b>This is a screening tool, not a City of Burnaby product or a flood map for permits, insurance or emergencies.</b> It shows where to look first.</p>
+      <h2>Heavy rain</h2>
+      <p>National LiDAR gives the ground height every 2 m. The model finds <span id="m-hollows"></span> hollows that water can only leave by a drain or by spilling over the edge. Each fills with rain from the land above it, minus what the nearest storm pipe can carry. Overflow runs to the next hollow.</p>
+      <p>Creeks and ditches are cut through roads so culverts do not look like dams. Tank farms with containment walls are left out.</p>
+      <h2>Storm pipes</h2>
+      <p>Flow follows the rational method in the <a href="https://www.burnaby.ca/sites/default/files/acquiadam/2021-08/Engineering%20Design%20Criteria.pdf">city's design manual</a>, with its runoff values for planned land use. Capacity is for a full pipe with no backup from below. The estimate covers <span id="m-pipes"></span> of storm mains. Areas with combined sewers are not covered.</p>
+      <h2>Rainfall</h2>
+      <p>Metro Vancouver's 2025 rainfall curves by GHD, taken from <a href="https://github.com/parsamivehchi/openidf">OpenIDF</a>. I could not find the zone map, so zone 5 is an assumption: its average yearly peak of 81 mm in a day is closest to four long Burnaby and New Westminster gauges (72 to 86 mm). Future rain uses the moderate scenario's 24-hour increase for every duration.</p>
+      <h2>Creeks and river</h2>
+      <p>These compare the ground with a flat water level. They do not model flow, tides, pumps or how long water stays. LiDAR heights match the city's benchmarks to about 5 cm in the middle case.</p>
+      <h2>Has it been checked?</h2>
+      <p>Only lightly. The city does not publish flood reports. I compared two places from the news. <a href="https://globalnews.ca/news/3812483/heavy-rainfall-floods-streets-knocks-down-trees-in-vancouver/amp">Gilmore Avenue by Still Creek</a>, flooded in 2017, is within 60 m of water when creeks rise 0.5 m, but so are 19% of street points picked across the city. <a href="https://globalnews.ca/news/6489890/bc-south-coast-weather-rain">Still Creek Drive</a>, partly closed in 2020, is not reached until 2 m at the point tested. City crews' records of flooded streets would be a much better test.</p>
+      <h2>Buildings</h2>
+      <p>A building counts when at least 10 cm of water reaches its lowest wall. For rain, the hollow must touch at least a tenth of the wall line, and the whole outline turns red even if one side is wet. Buildings under 50 m² are ignored. Basements, door heights and parkade ramps are not known, so some counted buildings are safe and some missed ones are not.</p>
+      <p id="m-built"></p>
+      <p>Contains information licensed under the <a href="https://data.burnaby.ca/pages/open-government-licence">Open Government Licence – Burnaby</a> and the <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a> (High Resolution Digital Elevation Model).</p>
+    </details>
+  </section>
+</main>
+
+<div id="stage">
+  <div id="map" role="application" aria-label="Map of Burnaby"></div>
+  <p id="loading">Loading the ground model</p>
+  <aside id="key"><details open>
+    <summary>Map key and layers</summary>
+    <div id="legend"></div>
+    <label class="check"><input type="checkbox" id="show-pipes"> Storm pipes</label>
+    <label class="check"><input type="checkbox" id="show-creeks" checked> Creeks and ditches</label>
+    <label class="check"><input type="checkbox" id="show-peat"> Peat soil</label>
+  </details>  </aside>
+  <aside id="detail" hidden aria-live="polite"></aside>
+</div>
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

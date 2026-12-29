@@ -1,0 +1,7 @@
+geopandas>=1.1
+numpy
+pandas
+scipy
+rasterio>=1.4
+numba
+pillow
