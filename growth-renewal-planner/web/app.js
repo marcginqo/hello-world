@@ -381,14 +381,15 @@ function start(restored) {
   // ---------- map ----------
   const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
   const inks = () => (dark()
-    ? { bg: '#15191a', land: '#1b2121', park: '#1c2f27', lake: '#1d3345', street: '#2c3534', edge: '#55625f', lot: '#3b4644', low: '#36504d', high: '#a5f0df', none: '#3d4746', pink: '#ff5fa8', water: '#5aa2f5', trace: '#ffffff', app: '#ffb84d', text: '#c9d3d0' }
-    : { bg: '#eef1f0', land: '#ffffff', park: '#e3efe1', lake: '#d3e5f3', street: '#e2e7e5', edge: '#8b9895', lot: '#c9d2cf', low: '#bcd9d3', high: '#04473f', none: '#c3c9c7', pink: '#d1126f', water: '#1f6fd0', trace: '#14201f', app: '#e08600', text: '#53615f' });
+    ? { dark: '#14201f', bg: '#15191a', land: '#1b2121', park: '#1c2f27', lake: '#1d3345', street: '#2c3534', edge: '#55625f', lot: '#3b4644', ramp: ['#3b74b0', '#5f7f9c', '#8d8a86', '#f07850', '#ff3b3b'], none: '#3d4746', project: '#b58cff', water: '#35c2b0', trace: '#ffffff', app: '#ffd84d', text: '#c9d3d0' }
+    : { dark: '#14201f', bg: '#eef1f0', land: '#ffffff', park: '#e3efe1', lake: '#d3e5f3', street: '#e2e7e5', edge: '#8b9895', lot: '#c9d2cf', ramp: ['#7fb3e6', '#a9c3da', '#cbbfb6', '#e5603a', '#b30019'], none: '#dadfdd', project: '#6b2fd6', water: '#00857a', trace: '#14201f', app: '#f5c211', text: '#53615f' });
   let context;
   const collect = (kind, type) => ({ type: 'FeatureCollection', features: context.filter((r) => r[0] === kind && r[2].length).map(([, name, c]) => ({ type: 'Feature', properties: { name }, geometry: { type, coordinates: type === 'Polygon' ? [c] : c } })) });
   const empty = { type: 'FeatureCollection', features: [] };
   let sources;
   function style() {
     const c = inks();
+    const byValue = (low, high) => ['interpolate', ['linear'], ['coalesce', ['feature-state', 'v'], 0], 0, low, 0.4, low, 1, high];
     const width = (a, b, d) => ['interpolate', ['linear'], ['zoom'], 11, a, 14, b, 18, d];
     return {
       version: 8,
@@ -404,13 +405,13 @@ function start(restored) {
         { id: 'areas', type: 'line', source: 'areas', paint: { 'line-color': c.edge, 'line-width': 0.8, 'line-dasharray': [3, 3], 'line-opacity': 0.6 } },
         { id: 'edge', type: 'line', source: 'boundary', paint: { 'line-color': c.edge, 'line-width': 1.2 } },
         { id: 'water-old', type: 'line', source: 'water', layout: { visibility: $('show-water').checked ? 'visible' : 'none' }, paint: { 'line-color': c.water, 'line-width': width(0.8, 2, 4), 'line-dasharray': [4, 1.5] } },
-        { id: 'priority', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.pink, 'line-opacity': ['coalesce', ['feature-state', 'p'], 0], 'line-width': width(3.6, 9, 16) } },
-        { id: 'mains', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['case', ['<', ['coalesce', ['feature-state', 'v'], -1], 0], c.none, ['interpolate', ['linear'], ['coalesce', ['feature-state', 'v'], 0], 0, c.low, 1, c.high]], 'line-width': width(0.9, 2.4, 6) } },
+        { id: 'priority', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.project, 'line-opacity': ['coalesce', ['feature-state', 'p'], 0], 'line-width': width(5, 11, 20) } },
+        { id: 'mains', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['case', ['<', ['coalesce', ['feature-state', 'v'], -1], 0], c.none, ['interpolate', ['linear'], ['coalesce', ['feature-state', 'v'], 0], ...c.ramp.flatMap((x, i) => [i / 4, x])]], 'line-width': width(byValue(0.7, 2), byValue(1.7, 4), byValue(4.5, 9)) } },
         { id: 'lot', type: 'fill', source: 'lot', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': c.trace, 'fill-opacity': 0.35 } },
         { id: 'lot-dot', type: 'circle', source: 'lot', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-color': c.trace, 'circle-radius': 6 } },
         { id: 'picked-case', type: 'line', source: 'picked', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.land, 'line-width': width(6, 10, 14) } },
         { id: 'picked', type: 'line', source: 'picked', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.trace, 'line-width': width(3, 5, 7) } },
-        { id: 'sites', type: 'circle', source: 'sites', layout: { visibility: $('show-sites').checked ? 'visible' : 'none', 'circle-sort-key': ['-', 0, ['get', 'homes']] }, paint: { 'circle-color': c.app, 'circle-opacity': ['*', 0.75, ['get', 'here']], 'circle-stroke-color': c.land, 'circle-stroke-width': 1.5, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, ['+', 2.5, ['*', 0.17, ['sqrt', ['get', 'homes']]]], 16, ['+', 6, ['*', 0.45, ['sqrt', ['get', 'homes']]]]] } },
+        { id: 'sites', type: 'circle', source: 'sites', layout: { visibility: $('show-sites').checked ? 'visible' : 'none', 'circle-sort-key': ['-', 0, ['get', 'homes']] }, paint: { 'circle-color': c.app, 'circle-opacity': ['*', 0.85, ['get', 'here']], 'circle-stroke-color': c.dark, 'circle-stroke-opacity': ['get', 'here'], 'circle-stroke-width': 1.2, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, ['+', 2.5, ['*', 0.17, ['sqrt', ['get', 'homes']]]], 16, ['+', 6, ['*', 0.45, ['sqrt', ['get', 'homes']]]]] } },
         { id: 'stations', type: 'circle', source: 'stations', paint: { 'circle-color': c.trace, 'circle-radius': 4.5, 'circle-stroke-color': c.land, 'circle-stroke-width': 2 } },
       ],
     };
@@ -421,7 +422,7 @@ function start(restored) {
     const use = view.colour === 'capacity' ? M.capacityUse(data, M.addedBy(result.plan, view.year), settings.flow) : null;
     const due = new Set(ranked.flatMap((p) => p.mains));
     const value = {
-      score: (s) => s.score / 100,
+      score: (s) => Math.min(1, s.score / 80),
       age: (s) => s.parts.age ?? -1,
       growth: (s) => Math.min(1, s.densityAt(view.year) / settings.cutoffs.trigger),
       capacity: (s, i) => Math.min(1, use[i].later ?? -1),
@@ -430,10 +431,10 @@ function start(restored) {
   }
   function drawLegend() {
     const c = inks();
-    const [a, b] = { score: ['0', '100'], age: ['20 years or less', '80 or more'], growth: ['None', 'Trigger reached'], capacity: ['Empty', 'Full or over'] }[view.colour];
-    $('legend').innerHTML = `<div class="ramp" style="background:linear-gradient(90deg,${c.low},${c.high})"></div><div class="ends"><span>${a}</span><span>${b}</span></div>
+    const [a, b] = { score: ['0', '80 or more'], age: ['20 years or less', '80 or more'], growth: ['None', 'Trigger reached'], capacity: ['Empty', 'Full or over'] }[view.colour];
+    $('legend').innerHTML = `<div class="ramp" style="background:linear-gradient(90deg,${c.ramp})"></div><div class="ends"><span>${a}</span><span>${b}</span></div>
       ${view.colour === 'capacity' ? `<div class="key"><i style="background:${c.none}"></i>No estimate</div>` : ''}
-      <div class="key"><i style="background:${c.pink}"></i>Project needed by ${view.year}</div>${view.year < M.HORIZON ? `<div class="key"><i style="background:${c.pink};opacity:.3"></i>Needed later</div>` : ''}`;
+      <div class="key"><i style="background:${c.project}"></i>Project needed by ${view.year}</div>${view.year < M.HORIZON ? `<div class="key"><i style="background:${c.project};opacity:.3"></i>Needed later</div>` : ''}`;
   }
   function restyle() {
     drawLegend();

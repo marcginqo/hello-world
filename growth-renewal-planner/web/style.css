@@ -1,4 +1,4 @@
-/* Priority pink and water blue follow the paint colours used to mark buried utilities. */
+/* Violet marks projects, so blue to red is free for the map scale. */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#ffffff, #15191a);
@@ -6,8 +6,8 @@
   --soft: light-dark(#53615f, #a9b6b3);
   --rule: light-dark(#d5dcda, #36403f);
   --fill: light-dark(#eef2f1, #222928);
-  --pink: light-dark(#d1126f, #ff5fa8);
-  --on-pink: light-dark(#ffffff, #1b0510);
+  --accent: light-dark(#6b2fd6, #b58cff);
+  --on-accent: light-dark(#ffffff, #160830);
   --head: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
 }
 :root[data-theme=light] { color-scheme: light }
@@ -31,7 +31,7 @@ a { color: inherit }
 button, select, input[type=search], input[type=number] { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; min-height: 44px; padding: 0 12px }
 button { cursor: pointer }
 button:hover { background: var(--fill) }
-:focus-visible { outline: 3px solid var(--pink); outline-offset: 1px }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px }
 .plain { border: 0; text-decoration: underline; padding: 0; margin-top: 12px }
 .plain:hover { background: none }
 
@@ -49,13 +49,13 @@ button:hover { background: var(--fill) }
 #timeline label { display: flex; justify-content: space-between; font-weight: 500 }
 #timeline output { font: 700 20px/1.2 var(--head) }
 #years { display: flex; align-items: flex-end; gap: 2px; height: 44px; margin-top: 6px; border-bottom: 1px solid var(--rule) }
-#years i { flex: 1; background: var(--pink); border-radius: 2px 2px 0 0 }
+#years i { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0 }
 #years .later { opacity: .3 }
-#timeline input { width: 100%; height: 32px; margin: 0; accent-color: var(--pink) }
+#timeline input { width: 100%; height: 32px; margin: 0; accent-color: var(--accent) }
 
 [role=tablist] { display: flex; border-bottom: 1px solid var(--rule); margin-bottom: 16px }
 [role=tab] { flex: 1 1 auto; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 0 4px; font-weight: 500; font-size: 15px }
-[role=tab][aria-selected=true] { border-color: var(--pink) }
+[role=tab][aria-selected=true] { border-color: var(--accent) }
 
 .bar { display: flex; align-items: center; gap: 10px }
 .bar select { flex: 1 }
@@ -66,7 +66,7 @@ button:hover { background: var(--fill) }
 #list { list-style: none; margin: 10px 0 0; padding: 0 }
 #list button { display: grid; grid-template-columns: 34px 1fr auto; gap: 0 8px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; padding: 10px 6px 10px 0 }
 #list button[aria-pressed=true] { background: var(--fill) }
-#list .n { font: 700 20px/1.2 var(--head); color: var(--pink); text-align: right }
+#list .n { font: 700 20px/1.2 var(--head); color: var(--accent); text-align: right }
 #list .s { font-weight: 600 }
 #list .v { font-weight: 600; font-variant-numeric: tabular-nums }
 #list .m { grid-column: 2 / 4; font-size: 14px; color: var(--soft) }
@@ -75,13 +75,13 @@ button:hover { background: var(--fill) }
 .field label { display: flex; justify-content: space-between; gap: 12px }
 .field output { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap }
 .field small { display: block; font-size: 14px; color: var(--soft) }
-.field input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--pink) }
+.field input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--accent) }
 .field.num { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 12px }
 .field select { width: 100%; margin-top: 4px }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px }
-.chips button[aria-pressed=true] { background: var(--pink); border-color: var(--pink); color: var(--on-pink) }
+.chips button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent) }
 .row { display: grid; grid-template-columns: 136px 1fr 56px; gap: 8px; align-items: center; font-size: 15px; margin-bottom: 5px }
-.row i { height: 12px; background: var(--pink); border-radius: 0 3px 3px 0 }
+.row i { height: 12px; background: var(--accent); border-radius: 0 3px 3px 0 }
 .row span:last-child { text-align: right; font-variant-numeric: tabular-nums }
 
 #stage { position: relative; height: 100% }
@@ -96,7 +96,7 @@ button:hover { background: var(--fill) }
 #legend .key { display: flex; align-items: center; gap: 8px; margin-top: 6px }
 #legend .key i { width: 26px; height: 6px; border-radius: 3px }
 .check { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: 4px }
-.dot { flex: none; width: 13px; height: 13px; border-radius: 50%; background: light-dark(#e08600, #ffb84d) }
+.dot { flex: none; width: 13px; height: 13px; border-radius: 50%; background: light-dark(#f5c211, #ffd84d); border: 1px solid #14201f }
 small { font-size: 14px }
 #controls .check { color: var(--ink) }
 .check input { width: 20px; height: 20px; margin: 0; accent-color: #1f6fd0 }
