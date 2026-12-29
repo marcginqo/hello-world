@@ -102,6 +102,7 @@ li .note { margin-left: 48px; }
   background: var(--field); border: 1px solid var(--control); border-radius: 5px;
 }
 .search input::placeholder { color: var(--muted); }
+.panel .install { width: 100%; min-height: 44px; margin-top: 16px; font-size: 15px; font-weight: 700; background: var(--raised); }
 .panel footer {
   margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line);
   font-size: 12px; color: var(--muted);

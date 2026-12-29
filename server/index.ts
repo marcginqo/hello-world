@@ -199,7 +199,10 @@ app.get('/api/closures', async (_req, res) => {
 });
 
 const dist = path.resolve('dist');
-if (existsSync(dist)) app.use(express.static(dist));
+if (existsSync(dist)) {
+  // Tells the stored app that a page is really ours, not the host's.
+  app.use(express.static(dist, { setHeaders: (res) => void res.setHeader('X-Transit-Live', '1') }));
+}
 
 app.listen(config.port, () => {
   console.log(`API on http://localhost:${config.port}`);

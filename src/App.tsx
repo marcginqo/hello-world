@@ -27,6 +27,7 @@ import { VehicleCard } from './VehicleCard.tsx';
 import { WeatherButton, WeatherCard } from './WeatherCard.tsx';
 import { usePolling } from './usePolling.ts';
 import { useRadar } from './useRadar.ts';
+import { useInstall } from './install.ts';
 import { useSaved } from './useSaved.ts';
 import { useTrip } from './useTrip.ts';
 import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './vehicles.ts';
@@ -81,6 +82,11 @@ function nearest(places: WeatherPlace[], { lon, lat }: { lon: number; lat: numbe
   return places.reduce<WeatherPlace | undefined>((best, p) => (best && distance(best) <= distance(p) ? best : p), undefined);
 }
 
+/** What a shortcut on the home screen icon asks for. */
+const SHORTCUT = new URLSearchParams(window.location.search).get('open');
+/** Longer than this without any answer, and the server was probably asleep. */
+const SLOW_MS = 4000;
+
 export function App() {
   const { data: busData, failed: busesFailed } = usePolling<BusesResponse>('/api/buses', 15);
   const { data: trainData, failed: trainsFailed } = usePolling<TrainsResponse>('/api/trains', 20);
@@ -88,7 +94,14 @@ export function App() {
   const { data: weatherData } = usePolling<WeatherResponse>('/api/weather', 300);
   const { data: alertData } = usePolling<AlertsResponse>('/api/alerts', 120);
   const alerts = alertData?.alerts ?? [];
-  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(SHORTCUT === 'alerts');
+  const install = useInstall();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const waking = slow && !busData && !trainData && !busesFailed && !trainsFailed;
   const [radarOpen, setRadarOpen] = useState(false);
   const radar = useRadar(radarOpen);
   const network = useNetwork(trainData?.ready ?? false);
@@ -101,7 +114,7 @@ export function App() {
   const [item, setItem] = useState<MapItem | null>(null);
   const { favourites, toggle: toggleFavourite } = useFavourites();
   // Someone with favourites wants to see those first.
-  const [listKind, setListKind] = useState<StopListKind | null>(() => (favourites.length ? 'favourites' : null));
+  const [listKind, setListKind] = useState<StopListKind | null>(() => (SHORTCUT === 'near' ? 'near' : favourites.length ? 'favourites' : null));
   const list = useStopList(listKind, favourites);
   const [center, setCenter] = useState({ lon: -123.12, lat: 49.27 });
   const [routeRequest, setRouteRequest] = useState(0);
@@ -301,6 +314,7 @@ export function App() {
             <button key={id} type="button" onClick={() => setArea({ id })}>{AREAS[id].name}</button>
           ))}
         </nav>
+        {waking && <p className="alert" role="status">Waking up the server. This takes about 20 seconds.</p>}
         {(busesFailed || trainsFailed) && (
           <p className="alert" role="status">Can't reach the server. Retrying.</p>
         )}
@@ -425,6 +439,7 @@ export function App() {
                 </p>
               </li>
             </ul>
+            {install && <button type="button" className="install" onClick={install}>Add to home screen</button>}
             <footer>
               Route and arrival data used in this product or service is provided by permission of
               TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data

@@ -44,6 +44,8 @@ export function useTheme(light: Light): Theme {
   const theme = light === 'auto' ? sun : light;
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
+    // The phone's own bar at the top of the screen.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'day' ? '#ffffff' : '#18213a');
   }, [theme]);
   return theme;
 }
