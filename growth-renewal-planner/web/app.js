@@ -38,6 +38,14 @@ const FIELDS = {
     ['tower', 'Density of mid-rise and towers', 0, 200, 10, (v) => `${v}%`],
   ],
 };
+FIELDS.applications = [
+  ['share', 'Share of yearly growth they can take', 0, 100, 5, (v) => `up to ${v}%`],
+  ['build', 'Years from final adoption to move-in', 2, 10, 1, (v) => v],
+  ['people', 'People per home', 1, 3.5, 0.1, (v) => v.toFixed(1)],
+  ['perYear', 'Most homes finished per application in a year', 100, 1000, 50, (v) => v],
+];
+const STAGES = [[1, 'Any stage'], [2, 'Second reading or later'], [3, 'Third reading or later'], [4, 'Final adoption only']];
+const REPORT = 'https://www.burnaby.ca/sites/default/files/acquiadam/2024-08/Major-Development-Projects.pdf';
 const COSTS = [
   ['sewerSmall', 'Sewer up to 200 mm, $ per metre'],
   ['sewerMedium', 'Sewer 201 to 375 mm, $ per metre'],
@@ -62,7 +70,7 @@ function start(restored) {
   const saved = restored?.settings ? restored : stored;
   const settings = merge(saved);
   const view = { sort: M.SORTS[saved?.view?.sort] ? saved.view.sort : 'benefit', colour: 'score', tab: 'projects', shown: PAGE, year: Math.min(M.HORIZON, Math.max(YEAR, saved?.view?.year || M.HORIZON)) };
-  let data, result, ranked = [], map, lots = null, ready = false;
+  let data, meta, sites = [], result, ranked = [], map, lots = null, ready = false;
   let picked = null; // { type: 'project' | 'main' | 'parcel', id }
 
   hot?.snapshot?.(() => ({ settings, view }));
@@ -77,6 +85,11 @@ function start(restored) {
     $('weights').innerHTML = FIELDS.weights.map((f) => field('weights', f)).join('');
     $('growth-inputs').innerHTML = FIELDS.growth.map((f) => field('growth', f)).join('');
     $('cost-inputs').innerHTML = COSTS.map(([k, l]) => `<div class="field num"><label for="costs-${k}">${l}</label><input type="number" id="costs-${k}" data-group="costs" data-key="${k}" min="0" ${k === 'saving' ? 'max="100"' : ''} value="${settings.costs[k]}"></div>`).join('');
+    const a = settings.applications;
+    $('application-inputs').innerHTML = `<label class="check"><input type="checkbox" id="applications-use" data-group="applications" data-key="use"${a.use ? ' checked' : ''}> Use the city's rezoning applications</label>
+      <div class="field"><label for="applications-stage">Count applications that have reached</label><select id="applications-stage" data-group="applications" data-key="stage">${STAGES.map(([v, l]) => `<option value="${v}"${v === a.stage ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <label class="check"><input type="checkbox" id="applications-dormant" data-group="applications" data-key="dormant"${a.dormant ? ' checked' : ''}> Include ones with no progress in five years</label>`
+      + FIELDS.applications.map((f) => field('applications', f)).join('');
     drawPresets();
   }
   function drawPresets() {
@@ -97,7 +110,7 @@ function start(restored) {
   $('panel').addEventListener('input', (e) => {
     const { group, key } = e.target.dataset;
     if (!group) return;
-    let v = parseFloat(e.target.value);
+    let v = e.target.type === 'checkbox' ? +e.target.checked : parseFloat(e.target.value);
     if (!Number.isFinite(v)) return;
     if (group === 'costs') v = Math.max(0, key === 'saving' ? Math.min(100, v) : v);
     settings[group][key] = v;
@@ -142,6 +155,7 @@ function start(restored) {
   $('sort').addEventListener('change', (e) => { view.sort = e.target.value; view.shown = PAGE; drawList(); });
   $('more').addEventListener('click', () => { view.shown += PAGE; drawList(); });
   $('colour').addEventListener('change', (e) => { view.colour = e.target.value; paint(); drawLegend(); });
+  $('show-sites').addEventListener('change', () => map?.getLayer('sites') && map.setLayoutProperty('sites', 'visibility', $('show-sites').checked ? 'visible' : 'none'));
   $('show-water').addEventListener('change', () => map?.getLayer('water-old') && map.setLayoutProperty('water-old', 'visibility', $('show-water').checked ? 'visible' : 'none'));
 
   // ---------- timeline ----------
@@ -167,6 +181,34 @@ function start(restored) {
     $('year-o').textContent = view.year;
   }
 
+  // ---------- applications ----------
+  const queued = (app) => result.plan.queue.find((q) => q.app === app);
+  const moveIn = (app) => {
+    const q = queued(app);
+    if (!q) return 'Not counted with these settings';
+    if (!q.arrivals.length) return q.left ? `After ${M.HORIZON}` : 'No net increase in people';
+    const first = q.arrivals[0][0], last = q.arrivals[q.arrivals.length - 1][0];
+    return q.left > 1 ? `${first}, still filling in ${M.HORIZON}` : first === last ? first : `${first} to ${last}`;
+  };
+  function drawApplications() {
+    const { queue } = result.plan, about = meta.applications;
+    const people = queue.reduce((a, q) => a + q.arrivals.reduce((s, [, n]) => s + n, 0), 0);
+    const total = result.added.reduce((a, b) => a + b, 0);
+    const late = queue.filter((q) => q.left > 1).length;
+    $('application-summary').textContent = settings.applications.use
+      ? `${num(queue.length)} applications with ${num(queue.reduce((a, q) => a + q.app.homes, 0))} homes are counted.${data.apps.length > queue.length ? ` ${data.apps.length - queue.length} more are left out by the choices below.` : ''} They supply ${total ? num((100 * people) / total) : 0}% of the people added by 2050.${late ? ` ${late} ${late === 1 ? 'is' : 'are'} not finished by 2050 at this pace.` : ''}`
+      : 'Applications are ignored. All growth is spread by unused plan capacity.';
+    $('application-source').textContent = `${about.source}. It lists ${about.total} applications: ${about.used} can be used, ${about.noCount} have no home count, ${about.replaced} were replaced by a newer one and ${about.notLocated} give no usable address.`;
+  }
+  function drawSites() {
+    if (!ready) return;
+    map.getSource('sites').setData({ type: 'FeatureCollection', features: sites.flatMap((s, id) => {
+      const live = s.apps.map(queued).filter((q) => q?.arrivals.length);
+      if (!live.length) return [];
+      return [{ type: 'Feature', id, properties: { homes: live.reduce((a, q) => a + q.app.homes, 0), here: live.some((q) => q.arrivals[0][0] <= view.year) ? 1 : 0.3 }, geometry: { type: 'Point', coordinates: s.at } }];
+    }) });
+  }
+
   // ---------- results ----------
   function recompute() {
     if (!data) return;
@@ -174,6 +216,7 @@ function start(restored) {
     view.shown = PAGE;
     drawList();
     drawAreas();
+    drawApplications();
     paint();
     if (picked?.type === 'project' && !result.projects.some((p) => p.id === picked.id)) pick(null);
     else if (picked) pick(picked);
@@ -220,29 +263,37 @@ function start(restored) {
   function pick(next, zoom) {
     picked = next;
     const box = $('detail');
-    let path = [], lot = -1, html = '';
+    let path = [], lots0 = [], html = '';
     if (next?.type === 'project') {
       const p = result.projects.find((x) => x.id === next.id);
       path = p.mains;
       html = `<h2>${esc(p.street)}</h2><p>${esc(p.area || 'Outside plan areas')}. ${num(p.mains.length)} sewer main${p.mains.length > 1 ? 's' : ''} with an old water main alongside.</p>` + facts([
         ['Needed by', p.needed], ['Score', num(p.score)], ['Sewer length', metres(p.length)], ['Old water main alongside', metres(p.waterLength)],
         ['Oldest sewer', p.oldest], ['Added people per hectare by 2050', num(p.density)],
-        ['Assumed cost, one dig', money(p.cost)], ['Assumed saving over two digs', money(p.saving)]]);
+        ['Assumed cost, one dig', money(p.cost)], ['Assumed saving over two digs', money(p.saving)]])
+        + (p.applications.length ? `<p>Rezoning applications within 100 m: ${p.applications.map((r) => `REZ #${esc(r)}`).join(', ')}.</p>` : '<p>No counted rezoning application within 100 m. Growth here comes from unused plan capacity.</p>');
+    } else if (next?.type === 'site') {
+      const s = sites[next.id];
+      lots0 = s.apps[0].lots;
+      html = s.apps.map((a) => `<h2>REZ #${esc(a.rez)}</h2><p>${esc(a.address)}. ${esc(a.description)}</p>` + facts([
+        ['Homes', num(a.homes)], ['Status', a.status], ['Could be ready', M.readyYear(a, settings.applications.build, YEAR)], ['Move-in after queueing', moveIn(a)]])
+        + (a.exact ? '' : '<p>The listed address no longer exists, so this is the nearest lot on the street.</p>')).join('')
+        + `<p><a href="${REPORT}">City report</a></p>`;
     } else if (next) {
       const parcel = next.type === 'parcel' ? data.parcels[next.id] : null;
       const start = parcel ? parcel.main : next.id;
-      lot = parcel ? parcel.index : -1;
+      lots0 = parcel ? [parcel.index] : [];
       path = M.trace(data.mains, start);
       if (parcel) {
         html = `<h2>${esc(parcel.address || 'Lot without an address')}</h2>` + facts([
           ['2050 plan', parcel.landUse || 'Not designated'], ['Densest housing allowed', M.HOUSING_NAMES[parcel.code] || 'None assumed'], ['Lot size', `${num(parcel.area)} m²`],
-          ['Added people by 2050', num(result.added[lot], 1)]]);
+          ['Added people by 2050', num(result.added[parcel.index], 1)]]);
         html += start < 0 ? '<p>No sewer main found within 120 m of this lot.</p>'
           : `<p>${parcel.byService ? 'Connected by the city’s recorded service line.' : 'No service line on record, so this uses the nearest main.'}</p>${traceFacts(path)}`;
       } else {
         const m = data.mains[start], s = result.segments[start];
         html = `<h2>${esc(m.street || 'Sewer main')}</h2><p>${mainName(m)}, ${esc((M.MATERIAL_NAMES[m.material] || m.material || 'material unknown').toLowerCase().replace(/pvc|hdpe/, (x) => x.toUpperCase()))}, ${m.year ? `installed ${m.year}` : 'install date unknown'}. ${s.priority ? 'Part of a project.' : 'Not part of a project.'}</p>`
-          + facts([['Growth reaches trigger', s.needed == null ? 'Not by 2050' : Math.floor(s.needed)], ['Score', num(s.score)], ['Length', metres(m.length)], ['Estimated capacity use, today', percent(s.use.now)], ['Estimated capacity use, 2050', percent(s.use.later)]])
+          + facts([['Growth reaches trigger', s.needed == null ? 'Not by 2050' : s.needed], ['Score', num(s.score)], ['Length', metres(m.length)], ['Estimated capacity use, today', percent(s.use.now)], ['Estimated capacity use, 2050', percent(s.use.later)]])
           + Object.entries(PARTS).map(([k, l]) => `<div class="row"><span>${l}</span><i style="width:${100 * (s.parts[k] ?? 0)}%"></i><span>${s.parts[k] == null ? 'No data' : num(100 * s.parts[k])}</span></div>`).join('')
           + `<p>Each part scores 0 to 100 before weighting.</p>${traceFacts(path)}`;
       }
@@ -253,11 +304,11 @@ function start(restored) {
     for (const b of $('list').querySelectorAll('button')) b.setAttribute('aria-pressed', next?.type === 'project' && b.dataset.project === next.id);
     if (!ready) return;
     map.getSource('picked').setData(lines(path));
-    map.getSource('lot').setData({ type: 'FeatureCollection', features: lot >= 0 && lots?.[lot]?.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [lots[lot]] } }] : lot >= 0 ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [data.parcels[lot].lng, data.parcels[lot].lat] } }] : [] });
+    map.getSource('lot').setData({ type: 'FeatureCollection', features: lots0.map((i) => ({ type: 'Feature', properties: {}, geometry: lots?.[i]?.length ? { type: 'Polygon', coordinates: [lots[i]] } : { type: 'Point', coordinates: [data.parcels[i].lng, data.parcels[i].lat] } })) });
     if (zoom) {
       const b = new maplibregl.LngLatBounds();
       for (const i of path) for (const c of data.mains[i].coords) b.extend(c);
-      if (lot >= 0) b.extend([data.parcels[lot].lng, data.parcels[lot].lat]);
+      for (const i of lots0) b.extend([data.parcels[i].lng, data.parcels[i].lat]);
       const narrow = innerWidth <= 860;
       if (!b.isEmpty()) map.fitBounds(b, { padding: narrow ? { top: 60, left: 30, right: 30, bottom: 40 } : { top: 60, bottom: 60, left: 280, right: 370 }, maxZoom: 17, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700 });
       if (narrow) $('stage').scrollIntoView();
@@ -271,9 +322,10 @@ function start(restored) {
   $('search').addEventListener('input', () => {
     const q = norm($('search').value);
     hits = [];
+    if (q.length > 1 && data) sites.forEach((s, id) => s.apps.forEach((a) => { if (hits.length < 3 && norm(`rez ${a.rez}`).includes(q)) hits.push({ address: `REZ #${a.rez}, ${a.address}`, site: id }); }));
     if (q.length > 1 && data) for (const p of data.parcels) {
       if (p.address && norm(p.address).startsWith(q)) hits.push(p);
-      if (hits.length === 7) break;
+      if (hits.length >= 7) break;
     }
     if (q.length > 2 && data && !hits.length) hits = data.parcels.filter((p) => norm(p.address).includes(q)).slice(0, 7);
     active = hits.length ? 0 : -1;
@@ -291,7 +343,7 @@ function start(restored) {
     $('search').value = p.address;
     hits = [];
     drawHits();
-    pick({ type: 'parcel', id: p.index }, true);
+    pick(p.site == null ? { type: 'parcel', id: p.index } : { type: 'site', id: p.site }, true);
   }
   $('search').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') choose(active);
@@ -329,8 +381,8 @@ function start(restored) {
   // ---------- map ----------
   const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
   const inks = () => (dark()
-    ? { bg: '#15191a', land: '#1b2121', park: '#1c2f27', lake: '#1d3345', street: '#2c3534', edge: '#55625f', lot: '#3b4644', low: '#36504d', high: '#a5f0df', none: '#3d4746', pink: '#ff5fa8', water: '#5aa2f5', trace: '#ffffff', text: '#c9d3d0' }
-    : { bg: '#eef1f0', land: '#ffffff', park: '#e3efe1', lake: '#d3e5f3', street: '#e2e7e5', edge: '#8b9895', lot: '#c9d2cf', low: '#bcd9d3', high: '#04473f', none: '#c3c9c7', pink: '#d1126f', water: '#1f6fd0', trace: '#14201f', text: '#53615f' });
+    ? { bg: '#15191a', land: '#1b2121', park: '#1c2f27', lake: '#1d3345', street: '#2c3534', edge: '#55625f', lot: '#3b4644', low: '#36504d', high: '#a5f0df', none: '#3d4746', pink: '#ff5fa8', water: '#5aa2f5', trace: '#ffffff', app: '#ffb84d', text: '#c9d3d0' }
+    : { bg: '#eef1f0', land: '#ffffff', park: '#e3efe1', lake: '#d3e5f3', street: '#e2e7e5', edge: '#8b9895', lot: '#c9d2cf', low: '#bcd9d3', high: '#04473f', none: '#c3c9c7', pink: '#d1126f', water: '#1f6fd0', trace: '#14201f', app: '#e08600', text: '#53615f' });
   let context;
   const collect = (kind, type) => ({ type: 'FeatureCollection', features: context.filter((r) => r[0] === kind && r[2].length).map(([, name, c]) => ({ type: 'Feature', properties: { name }, geometry: { type, coordinates: type === 'Polygon' ? [c] : c } })) });
   const empty = { type: 'FeatureCollection', features: [] };
@@ -358,19 +410,20 @@ function start(restored) {
         { id: 'lot-dot', type: 'circle', source: 'lot', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-color': c.trace, 'circle-radius': 6 } },
         { id: 'picked-case', type: 'line', source: 'picked', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.land, 'line-width': width(6, 10, 14) } },
         { id: 'picked', type: 'line', source: 'picked', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.trace, 'line-width': width(3, 5, 7) } },
+        { id: 'sites', type: 'circle', source: 'sites', layout: { visibility: $('show-sites').checked ? 'visible' : 'none', 'circle-sort-key': ['-', 0, ['get', 'homes']] }, paint: { 'circle-color': c.app, 'circle-opacity': ['*', 0.75, ['get', 'here']], 'circle-stroke-color': c.land, 'circle-stroke-width': 1.5, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, ['+', 2.5, ['*', 0.17, ['sqrt', ['get', 'homes']]]], 16, ['+', 6, ['*', 0.45, ['sqrt', ['get', 'homes']]]]] } },
         { id: 'stations', type: 'circle', source: 'stations', paint: { 'circle-color': c.trace, 'circle-radius': 4.5, 'circle-stroke-color': c.land, 'circle-stroke-width': 2 } },
       ],
     };
   }
   function paint() {
     if (!ready || !result) return;
-    const share = M.arrived(settings.growth, YEAR, view.year);
-    const use = view.colour === 'capacity' ? M.capacityUse(data, result.added.map((a) => a * share), settings.flow) : null;
+    drawSites();
+    const use = view.colour === 'capacity' ? M.capacityUse(data, M.addedBy(result.plan, view.year), settings.flow) : null;
     const due = new Set(ranked.flatMap((p) => p.mains));
     const value = {
       score: (s) => s.score / 100,
       age: (s) => s.parts.age ?? -1,
-      growth: (s) => Math.min(1, (s.density * share) / settings.cutoffs.trigger),
+      growth: (s) => Math.min(1, s.densityAt(view.year) / settings.cutoffs.trigger),
       capacity: (s, i) => Math.min(1, use[i].later ?? -1),
     }[view.colour];
     result.segments.forEach((s, id) => map.setFeatureState({ source: 'mains', id }, { v: value(s, id), p: !s.priority ? 0 : due.has(id) ? 1 : 0.3 }));
@@ -400,7 +453,7 @@ function start(restored) {
       lots = await getJson('data/lots.json');
       sources.lots.data = { type: 'FeatureCollection', features: lots.flatMap((r, id) => (r.length ? [{ type: 'Feature', id, properties: {}, geometry: { type: 'Polygon', coordinates: [r] } }] : [])) };
       map.getSource('lots')?.setData(sources.lots.data);
-      if (picked?.type === 'parcel') pick(picked);
+      if (picked) pick(picked);
     } catch { lotsWanted = false; } // try again on the next zoom
   }
 
@@ -409,7 +462,7 @@ function start(restored) {
     sources = {
       boundary: geo(collect('boundary', 'Polygon')), parks: geo(collect('park', 'Polygon')), lakes: geo(collect('water', 'Polygon')),
       streets: geo(collect('street', 'LineString')), areas: geo(collect('plan area', 'Polygon')), water: geo(collect('old water main', 'LineString')),
-      stations: geo(collect('station', 'Point')), lots: geo(empty), lot: geo(empty), picked: geo(empty),
+      stations: geo(collect('station', 'Point')), sites: geo(empty), lots: geo(empty), lot: geo(empty), picked: geo(empty),
       mains: geo({ type: 'FeatureCollection', features: data.mains.map((m) => ({ type: 'Feature', id: m.index, properties: {}, geometry: { type: 'LineString', coordinates: m.coords } })) }),
     };
     const outline = context.find((r) => r[0] === 'boundary')[2];
@@ -430,6 +483,8 @@ function start(restored) {
     const near = (p, layers, r) => map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers });
     map.on('click', (e) => {
       if (!ready) return;
+      const site = near(e.point, ['sites'], 2)[0];
+      if (site) return pick({ type: 'site', id: site.id });
       const main = near(e.point, ['mains'], 5)[0];
       if (main) {
         const p = result.projects.find((x) => x.mains.includes(main.id));
@@ -439,7 +494,7 @@ function start(restored) {
       const lot = near(e.point, ['lots-fill'], 0)[0];
       pick(lot ? { type: 'parcel', id: lot.id } : null);
     });
-    map.on('mousemove', (e) => { if (ready) map.getCanvas().style.cursor = near(e.point, ['mains', 'lots-fill'], 4).length ? 'pointer' : ''; });
+    map.on('mousemove', (e) => { if (ready) map.getCanvas().style.cursor = near(e.point, ['sites', 'mains', 'lots-fill'], 4).length ? 'pointer' : ''; });
   }
 
   // ---------- load ----------
@@ -453,15 +508,22 @@ function start(restored) {
   drawLegend();
   (async () => {
     let done = 0;
-    const files = ['mains', 'parcels', 'context', 'meta'];
+    const files = ['mains', 'parcels', 'context', 'meta', 'applications'];
     try {
-      const [mains, parcels, ctx, meta] = await Promise.all(files.map(async (f) => {
+      const [mains, parcels, ctx, about, apps] = await Promise.all(files.map(async (f) => {
         const j = await getJson(`data/${f}.json`);
         $('loading').textContent = `Loading pipes and lots, ${++done} of ${files.length}`;
         return j;
       }));
       context = ctx;
-      data = M.prepare(M.parseMains(mains), M.parseParcels(parcels));
+      meta = about;
+      data = M.prepare(M.parseMains(mains), M.parseParcels(parcels), M.parseApplications(apps));
+      const byLots = {};
+      for (const a of data.apps) (byLots[a.lots] ||= []).push(a);
+      sites = Object.values(byLots).map((list) => {
+        const on = list[0].lots.map((i) => data.parcels[i]), area = on.reduce((s, p) => s + p.area, 0);
+        return { apps: list, at: ['lng', 'lat'].map((k) => on.reduce((s, p) => s + (p[k] * p.area) / area, 0)) };
+      });
       $('a-links').textContent = `The city's service line records connect ${num((100 * meta.parcelsByService) / meta.parcels)}% of lots to a sewer main. Others use the nearest main within 120 m.`;
       $('a-built').textContent = `City open data prepared on ${meta.built}.`;
       recompute();

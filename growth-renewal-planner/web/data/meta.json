@@ -2,6 +2,14 @@
  "built": "2026-12-29",
  "mains": 11680,
  "parcels": 36823,
+ "applications": {
+  "source": "City of Burnaby, Major Development Projects, updated to November 24, 2026",
+  "total": 140,
+  "used": 78,
+  "noCount": 54,
+  "replaced": 6,
+  "notLocated": 2
+ },
  "parcelsByService": 32235,
  "parcelsLinked": 35701,
  "oldWaterKm": 109.7

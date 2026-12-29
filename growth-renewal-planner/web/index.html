@@ -79,9 +79,13 @@
     <div id="presets" class="chips"></div>
     <div id="growth-inputs"></div>
     <p>Density is relative to the floor area assumed for each building type. Changing it shifts where the added people go. The city total stays the same.</p>
+    <h2>Rezoning applications</h2>
+    <p id="application-summary"></p>
+    <div id="application-inputs"></div>
+    <p><small id="application-source"></small></p>
     <h2>Where people are added by 2050</h2>
     <div id="areas"></div>
-    <button class="plain" data-reset="growth">Reset growth</button>
+    <button class="plain" data-reset="growth applications">Reset growth</button>
   </section>
 
   <section id="costs" role="tabpanel" aria-labelledby="tab-costs" hidden>
@@ -96,9 +100,10 @@
     <p>This is a screening tool. The open data has no pipe breaks, camera inspections or flow measurements, so a high score is a reason to inspect a pipe. It does not show that the pipe is failing.</p>
     <h2>How it works</h2>
     <ul>
-      <li><b>Growth.</b> The city-wide increase is shared between lots by unused room under the Burnaby 2050 land use plan. Floor area allowed per lot is assumed from the plan's building types. Existing floor area comes from building footprints and heights.</li>
+      <li><b>Growth.</b> The city-wide increase arrives in equal yearly steps. Rezoning applications take up to 80% of each step, and the rest is shared between other lots by unused room under the Burnaby 2050 land use plan. Floor area allowed per lot is assumed from the plan's building types. Existing floor area comes from building footprints and heights.</li>
+      <li><b>Rezoning applications.</b> From the city's Major Development Projects report. Each one joins a queue at its earliest move-in year: final adoption is assumed one year away after third reading, two after second reading and four before that, then four years to build. People already living on a fully redeveloped site are subtracted. An application is not a promise that anything gets built.</li>
       <li><b>Growth near a pipe.</b> Added people per hectare on lots within 100 m of the main.</li>
-      <li><b>Needed by.</b> Growth is assumed to arrive in a straight line from this year. A main is needed by the year its nearby growth reaches the trigger. A project takes the earliest year among its mains. The 30 people per hectare trigger is an assumption.</li>
+      <li><b>Needed by.</b> A main is needed by the first year its nearby growth reaches the trigger. A project takes the earliest year among its mains. The 30 people per hectare trigger is an assumption.</li>
       <li><b>Growth timing score.</b> 100 if the trigger is reached now, falling to 0 in 2050 or later.</li>
       <li><b>Sewer connections.</b> <span id="a-links"></span></li>
       <li><b>Tracing.</b> Follows the city's upstream and downstream manhole numbers. Where flow can split, it follows the larger pipe. Traces stop where the city's data stops.</li>
@@ -126,6 +131,7 @@
       <option value="capacity">Capacity use, year shown</option>
     </select>
     <div id="legend"></div>
+    <label class="check"><input type="checkbox" id="show-sites" checked> <i class="dot"></i>Rezoning applications</label>
     <label class="check"><input type="checkbox" id="show-water"> Old water mains</label>
   </div>
   <aside id="detail" hidden aria-live="polite"></aside>

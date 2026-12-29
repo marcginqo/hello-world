@@ -96,6 +96,8 @@ button:hover { background: var(--fill) }
 #legend .key { display: flex; align-items: center; gap: 8px; margin-top: 6px }
 #legend .key i { width: 26px; height: 6px; border-radius: 3px }
 .check { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: 4px }
+.dot { flex: none; width: 13px; height: 13px; border-radius: 50%; background: light-dark(#e08600, #ffb84d) }
+small { font-size: 14px }
 #controls .check { color: var(--ink) }
 .check input { width: 20px; height: 20px; margin: 0; accent-color: #1f6fd0 }
 #detail { right: 12px; bottom: 36px; width: 340px; max-height: calc(100% - 60px); overflow-y: auto }

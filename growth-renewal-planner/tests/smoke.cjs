@@ -49,7 +49,22 @@ const PORT = 8099, shots = process.argv[2];
       await shot(page, 'timeline');
       await page.locator('#year').fill('2050');
 
+      await page.fill('#search', 'rez 25-12');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(2000);
+      assert.match(await text(page, 'detail'), /6470 and 6508 Silver[\s\S]*784[\s\S]*Move-in after queueing/);
+      await shot(page, 'application');
+
       await page.click('#tab-growth');
+      assert.match(await text(page, 'application-summary'), /applications with/);
+      await page.locator('#application-inputs').scrollIntoViewIfNeeded();
+      await shot(page, 'applications');
+      const withApps = await text(page, 'list');
+      await page.uncheck('#applications-use');
+      await page.waitForTimeout(400);
+      assert.notEqual(await text(page, 'list'), withApps);
+      await page.check('#applications-use');
+      await page.waitForTimeout(400);
       await page.click('text=Half the growth');
       await page.waitForTimeout(400);
       assert.equal(await page.inputValue('#growth-percent'), '28');

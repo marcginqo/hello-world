@@ -3,8 +3,10 @@
 Everything a user can change in the app is computed in the browser (web/model.js).
 This step only does the slow, fixed work: joins, network topology and overlaps.
 """
+import csv
 import datetime
 import json
+import re
 import warnings
 from pathlib import Path
 
@@ -12,6 +14,8 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 from shapely.geometry import Point
+
+from addresses import address_book, match_lots
 
 warnings.filterwarnings("ignore", category=UserWarning)
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,6 +147,36 @@ def load_parcels(m):
     return p
 
 
+def load_applications(p):
+    """Active rezoning applications with a home count, matched to lots."""
+    path = Path(__file__).resolve().parent / "rezonings.csv"
+    with path.open(encoding="utf-8") as f:
+        source = f.readline().removeprefix("# Source: ").strip()
+        rows = list(csv.DictReader(f))
+    book = address_book(p.ADDRESS)
+    out, skipped = [], {"noCount": 0, "replaced": 0, "notLocated": 0}
+    for r in rows:
+        if r["replaced_by"]:
+            skipped["replaced"] += 1
+            continue
+        if not r["homes"]:
+            skipped["noCount"] += 1
+            continue
+        lots, how = match_lots(r["site"] or r["address"], book)
+        if not lots:
+            skipped["notLocated"] += 1
+            print("not located:", r["rez"], r["address"])
+            continue
+        out.append([r["rez"], r["address"], r["description"], int(r["homes"]), int(r["stage"]), r["status"],
+                    r["date"], int(r["partial"]), int(how == "exact"), lots])
+    return out, {"source": source, "total": len(rows), "used": len(out), **skipped}
+
+
+def tidy(text):
+    """Title case that leaves 11th as 11th."""
+    return re.sub(r"(\d)(St|Nd|Rd|Th)\b", lambda x: x[1] + x[2].lower(), text.title())
+
+
 def write_rows(name, rows):
     """A JSON array with one record per line, so the files diff and stream sensibly."""
     body = ",\n".join(json.dumps(r, separators=(",", ":"), ensure_ascii=False, allow_nan=False) for r in rows)
@@ -198,10 +232,12 @@ def main():
     p = load_parcels(m)
     pts = wgs(p.representative_point())
     write_rows("parcels.json", [
-        [(r.ADDRESS or "").title() if isinstance(r.ADDRESS, str) else "", r.lu,
+        [tidy(r.ADDRESS) if isinstance(r.ADDRESS, str) else "", r.lu,
          DESIGNATIONS[r.rank][1] if r.rank >= 0 else "", round(r.geometry.area), round(r.res),
          round(r.nonres), r.main, int(r.by_service), round(pts[i].x, 6), round(pts[i].y, 6)]
         for i, r in enumerate(p.itertuples())])
+    applications, about = load_applications(p)
+    write_rows("applications.json", applications)
     write_rows("lots.json", [outer_ring(g) for g in wgs(p.geometry.simplify(0.4))])
 
     parks = polygons("parks")
@@ -220,7 +256,7 @@ def main():
     write_rows("context.json", context)
 
     meta = {"built": datetime.date.today().isoformat(), "mains": len(m), "parcels": len(p),
-            "parcelsByService": int(p.by_service.sum()), "parcelsLinked": int((p.main >= 0).sum()),
+            "applications": about, "parcelsByService": int(p.by_service.sum()), "parcelsLinked": int((p.main >= 0).sum()),
             "oldWaterKm": round(float(old_water.length.sum()) / 1000, 1)}
     (OUT / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
     print(meta)

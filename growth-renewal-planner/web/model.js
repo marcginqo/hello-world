@@ -17,6 +17,8 @@ export const DEFAULTS = {
   weights: { age: 30, material: 15, water: 20, growth: 25, capacity: 10 },
   cutoffs: { before: 1970, distance: 15, share: 50, trigger: 30, minLength: 50 },
   growth: { percent: 56, by: 2050, small: 100, low: 100, tower: 100 },
+  // Rezoning applications. `stage` is the earliest stage counted: 1 any, 3 third reading, 4 adopted.
+  applications: { use: 1, stage: 1, dormant: 0, people: 2.1, build: 4, share: 80, perYear: 500 },
   flow: { litres: 300, inflow: 0.13, nonres: 3 },
   // Placeholder dollars per metre. Burnaby publishes no cost data.
   costs: { sewerSmall: 1800, sewerMedium: 2400, sewerLarge: 3600, water: 1500, saving: 20 },
@@ -24,6 +26,7 @@ export const DEFAULTS = {
 
 const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
 const NEAR = 100; // metres: growth this close to a main counts toward it
+const FLOOR_PER_HOME = 85; // square metres, to net applications off a lot's plan capacity
 const BUNDLE_GAP = 60; // metres between pipe ends that still count as one project
 const LAT = 111320;
 const LNG = LAT * Math.cos((49.24 * Math.PI) / 180);
@@ -38,6 +41,12 @@ export function parseMains(rows) {
 export function parseParcels(rows) {
   return rows.map(([address, landUse, code, area, homes, nonres, main, byService, lng, lat], index) => ({
     index, address, landUse, code, area, homes, nonres, main, byService: !!byService, lng, lat,
+  }));
+}
+
+export function parseApplications(rows) {
+  return rows.map(([rez, address, description, homes, stage, status, date, partial, exact, lots]) => ({
+    rez, address, description, homes, stage, status, year: +date.slice(0, 4), partial: !!partial, exact: !!exact, lots,
   }));
 }
 
@@ -103,39 +112,73 @@ export function parcelsNear(mains, parcels, radius = NEAR) {
   });
 }
 
-export function prepare(mains, parcels) {
+export function prepare(mains, parcels, apps = []) {
   const order = flowOrder(mains);
   const combinedAbove = mains.map((m) => m.kind === 'C');
   for (const i of order) if (combinedAbove[i] && mains[i].down >= 0) combinedAbove[mains[i].down] = true;
-  return { mains, parcels, order, combinedAbove, near: parcelsNear(mains, parcels) };
+  return { mains, parcels, apps, order, combinedAbove, near: parcelsNear(mains, parcels) };
 }
 
-// Growth runs in a straight line from this year to `by`. `share` is how much of it
-// has arrived by HORIZON, and `years` is how long that part takes.
-export function growthPace(growth, thisYear) {
-  const total = Math.max(1, growth.by - thisYear);
-  const years = Math.max(1, Math.min(total, HORIZON - thisYear));
-  return { years, share: Math.min(1, years / total) };
+// How soon an application's homes could be ready. Assumes a wait for final adoption
+// that is longer at earlier stages, then the build time.
+const YEARS_TO_ADOPTION = { 4: 0, 3: 1, 2: 2, 1: 4 };
+export function readyYear(app, build, thisYear) {
+  const adopted = app.stage === 4 ? app.year : Math.max(app.year + YEARS_TO_ADOPTION[app.stage], thisYear + 1);
+  return Math.max(adopted + build, thisYear + 1);
 }
 
-// Share of the growth due by HORIZON that has arrived by `year`.
-export const arrived = (growth, thisYear, year) => clamp((year - thisYear) / growthPace(growth, thisYear).years);
+export const isDormant = (app, thisYear) => app.stage < 4 && thisYear - app.year >= 5;
 
-// When added density reaches the trigger, as a fractional year, or null if not by HORIZON.
-export function neededYear(density, trigger, years, thisYear) {
-  return density > 0 && density >= trigger ? thisYear + (years * trigger) / density : null;
-}
+// People added each year. The city total follows a straight line to `growth.by`. Rezoning
+// applications queue for up to `share` percent of each year; the rest goes to other lots.
+export function growthPlan(parcels, apps, growth, rules, thisYear) {
+  const yearly = (POPULATION * growth.percent) / 100 / Math.max(1, growth.by - thisYear);
+  const floor = parcels.reduce((a, p) => a + p.homes, 0) || 1;
+  const queue = !rules.use ? [] : apps
+    .filter((a) => a.stage >= rules.stage && (rules.dormant || !isDormant(a, thisYear)))
+    .map((app) => {
+      const living = app.partial ? 0 : app.lots.reduce((s, i) => s + (parcels[i].homes / floor) * POPULATION, 0);
+      return { app, ready: readyYear(app, rules.build, thisYear), left: Math.max(0, app.homes * rules.people - living), arrivals: [] };
+    })
+    .sort((a, b) => a.ready - b.ready || b.app.stage - a.app.stage || a.app.year - b.app.year);
 
-// Extra people per parcel: the city total, shared by unused plan capacity.
-export function allocateGrowth(parcels, growth, share = 1) {
-  const room = parcels.map((p) => {
-    if (!p.code) return 0;
-    const density = growth[GROUP[p.code]] / 100;
-    return Math.max(0, FLOOR_RATIO[p.code] * density * p.area - p.homes);
-  });
+  // Unused plan capacity on each lot, less what the applications there will use.
+  const room = parcels.map((p) => (p.code ? Math.max(0, FLOOR_RATIO[p.code] * (growth[GROUP[p.code]] / 100) * p.area - p.homes) : 0));
+  for (const { app } of queue) {
+    const area = app.lots.reduce((s, i) => s + parcels[i].area, 0);
+    for (const i of app.lots) room[i] = app.partial ? Math.max(0, room[i] - (app.homes * FLOOR_PER_HOME * parcels[i].area) / area) : 0;
+  }
   const total = room.reduce((a, b) => a + b, 0);
-  const people = ((POPULATION * growth.percent) / 100) * share;
-  return room.map((r) => (total ? (r / total) * people : 0));
+  const weights = room.map((r) => (total ? r / total : 0));
+
+  const other = { [thisYear]: 0 }; // running total outside the applications
+  for (let y = thisYear + 1; y <= HORIZON; y++) {
+    const budget = y <= growth.by ? yearly : 0;
+    let open = (budget * rules.share) / 100;
+    for (const q of queue) {
+      if (q.ready > y) break;
+      const people = Math.min(q.left, open, rules.perYear * rules.people);
+      if (people < 1e-9) continue;
+      q.arrivals.push([y, people]);
+      q.left -= people;
+      open -= people;
+    }
+    const used = (budget * rules.share) / 100 - open;
+    other[y] = other[y - 1] + budget - used;
+  }
+  return { parcels, weights, other, queue };
+}
+
+const arrivedBy = (q, year) => q.arrivals.reduce((a, [y, n]) => (y <= year ? a + n : a), 0);
+
+// Extra people on each lot by a given year.
+export function addedBy(plan, year) {
+  const out = plan.weights.map((w) => w * plan.other[year]);
+  for (const q of plan.queue) {
+    const people = arrivedBy(q, year), area = q.app.lots.reduce((s, i) => s + plan.parcels[i].area, 0);
+    for (const i of q.app.lots) out[i] += (people * plan.parcels[i].area) / area;
+  }
+  return out;
 }
 
 // Full-pipe Manning capacity in litres per second (n = 0.013).
@@ -185,18 +228,49 @@ export function segmentCost(main, distance, costs) {
   return { separate: sewer + water, together: sewer + water - (water * costs.saving) / 100 };
 }
 
-export function evaluate(data, settings, thisYear) {
-  const { mains, parcels, near } = data;
-  const { weights, cutoffs, growth, flow } = settings;
-  const { years, share } = growthPace(growth, thisYear);
-  const added = allocateGrowth(parcels, growth, share);
-  const use = capacityUse(data, added, flow);
-  const density = mains.map((m, i) => {
-    const hectares = (2 * NEAR * m.length + Math.PI * NEAR ** 2) / 10000;
-    return near[i].reduce((a, p) => a + added[p], 0) / hectares;
+// People per hectare within NEAR metres of each main, as a function of year.
+function nearbyGrowth({ mains, near }, plan) {
+  const onLot = new Map();
+  plan.queue.forEach((q, k) => {
+    const area = q.app.lots.reduce((s, i) => s + plan.parcels[i].area, 0);
+    for (const i of q.app.lots) {
+      if (!onLot.has(i)) onLot.set(i, []);
+      onLot.get(i).push([k, plan.parcels[i].area / area]);
+    }
   });
+  return mains.map((m, i) => {
+    const hectares = (2 * NEAR * m.length + Math.PI * NEAR ** 2) / 10000;
+    let weight = 0;
+    const parts = new Map();
+    for (const lot of near[i]) {
+      weight += plan.weights[lot];
+      for (const [k, part] of onLot.get(lot) || []) parts.set(k, (parts.get(k) || 0) + part);
+    }
+    const queue = [...parts].map(([k, part]) => [plan.queue[k], part]);
+    const at = (year) => (weight * plan.other[year] + queue.reduce((a, [q, part]) => a + part * arrivedBy(q, year), 0)) / hectares;
+    return { at, applications: queue.filter(([q]) => q.arrivals.length).map(([q]) => q.app.rez) };
+  });
+}
+
+// First year the density reaches the trigger, or null if not by HORIZON.
+export function neededYear(at, trigger, thisYear) {
+  const last = at(HORIZON);
+  if (!(last > 0) || last < trigger) return null;
+  let y = thisYear;
+  while (at(y) < trigger) y++;
+  return y;
+}
+
+export function evaluate(data, settings, thisYear) {
+  const { mains, parcels, apps } = data;
+  const { weights, cutoffs, growth, flow, applications } = settings;
+  const plan = growthPlan(parcels, apps, growth, applications, thisYear);
+  const added = addedBy(plan, HORIZON);
+  const use = capacityUse(data, added, flow);
+  const nearby = nearbyGrowth(data, plan);
   const segments = mains.map((m, i) => {
-    const needed = neededYear(density[i], cutoffs.trigger, years, thisYear);
+    const density = nearby[i].at(HORIZON);
+    const needed = neededYear(nearby[i].at, cutoffs.trigger, thisYear);
     const parts = {
       age: m.year == null ? null : clamp((thisYear - m.year - 20) / 60),
       material: materialConcern(m.material),
@@ -211,12 +285,12 @@ export function evaluate(data, settings, thisYear) {
       total += weights[k];
     }
     const priority = m.year != null && m.year < cutoffs.before && m.near[cutoffs.distance] * 100 >= cutoffs.share && needed != null;
-    return { parts, score: total ? (100 * sum) / total : 0, density: density[i], needed, use: use[i], priority };
+    return { parts, score: total ? (100 * sum) / total : 0, density, densityAt: nearby[i].at, applications: nearby[i].applications, needed, use: use[i], priority };
   });
   const projects = bundle(data, segments, settings).filter((p) => p.length >= cutoffs.minLength);
   const kept = new Set(projects.flatMap((p) => p.mains));
   segments.forEach((s, i) => { s.priority = kept.has(i); });
-  return { added, segments, projects };
+  return { plan, added, segments, projects };
 }
 
 // Join priority segments whose ends are within BUNDLE_GAP metres.
@@ -259,7 +333,8 @@ export function bundle({ mains }, segments, { cutoffs, costs }) {
       mains: group.map((m) => m.index), length, score, benefit: (score * length) / 100,
       waterLength: group.reduce((a, m) => a + m.length * m.near[cutoffs.distance], 0),
       density: mean((m) => segments[m.index].density),
-      needed: Math.floor(Math.min(...group.map((m) => segments[m.index].needed))),
+      needed: Math.min(...group.map((m) => segments[m.index].needed)),
+      applications: [...new Set(group.flatMap((m) => segments[m.index].applications))].sort(),
       oldest: Math.min(...group.map((m) => m.year)),
       cost: together, saving: separate - together,
     };
@@ -280,8 +355,8 @@ export function toCsv(projects) {
     const s = String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ['rank', 'needed_by_year', 'project_id', 'street', 'plan_area', 'segments', 'sewer_length_m', 'old_water_main_length_m', 'oldest_install_year', 'score', 'added_people_per_ha', 'assumed_cost', 'assumed_shared_dig_saving'];
-  const rows = projects.map((p, i) => [i + 1, p.needed, p.id, p.street, p.area, p.mains.length, Math.round(p.length), Math.round(p.waterLength), p.oldest, p.score.toFixed(1), p.density.toFixed(1), Math.round(p.cost), Math.round(p.saving)]);
+  const head = ['rank', 'needed_by_year', 'project_id', 'street', 'plan_area', 'segments', 'sewer_length_m', 'old_water_main_length_m', 'oldest_install_year', 'score', 'added_people_per_ha', 'assumed_cost', 'assumed_shared_dig_saving', 'rezoning_applications_nearby'];
+  const rows = projects.map((p, i) => [i + 1, p.needed, p.id, p.street, p.area, p.mains.length, Math.round(p.length), Math.round(p.waterLength), p.oldest, p.score.toFixed(1), p.density.toFixed(1), Math.round(p.cost), Math.round(p.saving), p.applications.join('; ')]);
   return [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
