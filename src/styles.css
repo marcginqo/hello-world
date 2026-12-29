@@ -8,6 +8,7 @@
   --on-accent: #101728;
   --focus: var(--accent);
   --live: #2fd17a;
+  --star: #ffdc3d;
   --control: #5a6a90;
   --field: #101728;
   --warn: #ffb27a;
@@ -27,6 +28,7 @@
   --line: #d3d9e3;
   --focus: #1d4ed8;
   --live: #008a3f;
+  --star: #d99a00;
   --control: #7d879c;
   --field: #ffffff;
   --warn: #a83c06;
@@ -205,6 +207,18 @@ li .note { margin-left: 48px; }
 .arrivals .times span { display: block; color: var(--muted); font-size: 14px; }
 .arrivals .times span:first-child { color: var(--ink); font-weight: 700; font-size: 16px; }
 .live::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--live); }
+.vehicle-card .arrivals { overflow-y: auto; }
+.star { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -6px 0; padding: 0; color: var(--muted); background: none; border: 0; cursor: pointer; }
+.stop-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 42vh; overflow-y: auto; }
+.stop-list > li + li { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.stop-list .arrivals { margin: 0; max-height: none; overflow: visible; }
+.stop-list .arrivals li { padding: 4px 0; border: 0; }
+.stop-list > li > p { margin: 0 0 6px; }
+.stop-head { display: flex; align-items: center; gap: 8px; min-height: 40px; color: var(--muted); font-size: 14px; }
+.stop-head > button:first-child, .stop-head .gone { flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 700; text-align: left; color: var(--ink); }
+.stop-head > button:first-child, .more { padding: 6px 0; background: none; border: 0; cursor: pointer; }
+.more { font: inherit; font-size: 14px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; min-height: 36px; }
+.favourites-button { display: grid; place-items: center; }
 .stops time { flex: none; font-variant-numeric: tabular-nums; }
 .stops .past { color: var(--muted); }
 .stops .next { font-weight: 700; background: var(--raised); border-radius: 6px; }
@@ -223,6 +237,9 @@ li .note { margin-left: 48px; }
   .panel li label { min-height: 44px; }
   .search input { font-size: 16px; }
   .actions, .joystick, .altitude, .ride-bottom, .vehicle-card { bottom: 10px; }
+  .actions { gap: 6px; }
+  .actions button { padding: 13px 15px 10px; font-size: 16px; }
+  .actions .favourites-button { padding: 8px 12px; }
   .notice { bottom: 72px; }
   .panel .weather-button { top: calc(100% + 8px); left: -1px; }
   .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { max-width: 240px; }

@@ -97,6 +97,8 @@ export interface TripResponse {
 export interface StopResponse {
   id: string;
   name: string;
+  lon: number;
+  lat: number;
   /** The number on the bus stop sign. */
   code: string | null;
   now: number;
@@ -111,6 +113,19 @@ export interface StopResponse {
     /** `live` is based on the vehicle's GPS, the rest on the timetable. */
     arrivals: { time: number; live: boolean }[];
   }[];
+}
+
+/** Several stops at once; ids that no longer exist are left out. */
+export interface StopsResponse {
+  now: number;
+  /** True while a timetable is still loading, so stops may be missing. */
+  loading: boolean;
+  stops: StopResponse[];
+}
+
+export interface NearResponse {
+  loading: boolean;
+  stops: { id: string; lon: number; lat: number }[];
 }
 
 export interface NetworkResponse {

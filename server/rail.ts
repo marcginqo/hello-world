@@ -29,7 +29,9 @@ export class RailTimetable {
   private readonly byDate = new Map<string, RailTrip[]>();
   private readonly schedules = new WeakMap<RailTrip, Schedule>();
 
-  constructor(private readonly data: StaticData) {}
+  constructor(private readonly data: StaticData) {
+    this.stopIds = new Set(data.railTrips.flatMap((t) => t.stops.map((s) => s.stopId)));
+  }
 
   private tripsOn(date: string): RailTrip[] {
     let trips = this.byDate.get(date);
@@ -107,9 +109,11 @@ export class RailTimetable {
     };
   }
 
+  readonly stopIds: ReadonlySet<string>;
+
   /** The next trains in each direction at a station. */
   station(name: string, now: number): Omit<StopResponse, 'id' | 'now'> | null {
-    const platforms = new Set([...this.data.stops.keys()].filter((id) => this.stationName(id) === name));
+    const platforms = new Set([...this.stopIds].filter((id) => this.stationName(id) === name));
     if (!platforms.size) return null;
     const calls: Call[] = [];
     for (let day = -1; day <= DAYS_AHEAD; day++) {
@@ -125,7 +129,8 @@ export class RailTimetable {
         });
       }
     }
-    return { name, code: null, groups: groupCalls(calls, now, DAYS_AHEAD * 24 * 3600) };
+    const { lon, lat } = this.data.stops.get([...platforms][0]!)!;
+    return { name, lon, lat, code: null, groups: groupCalls(calls, now, DAYS_AHEAD * 24 * 3600) };
   }
 
   private lines() {

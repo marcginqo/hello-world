@@ -73,5 +73,5 @@ export function busStop(
       });
     }
   }
-  return { name: stop.name, code: stop.code || null, groups: groupCalls(calls, now) };
+  return { name: stop.name, lon: stop.lon, lat: stop.lat, code: stop.code || null, groups: groupCalls(calls, now) };
 }

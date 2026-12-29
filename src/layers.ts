@@ -118,7 +118,9 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
   map.setPaintProperty('station-names', 'text-color', contrast);
   map.setPaintProperty('station-names', 'text-halo-color', base);
   map.setPaintProperty('route-stops', 'circle-color', base);
-  for (const id of ['route-stop-names', 'next-stop-name', 'weather']) {
+  map.setPaintProperty('listed-stops', 'circle-color', base);
+  map.setPaintProperty('listed-stops', 'circle-stroke-color', contrast);
+  for (const id of ['route-stop-names', 'next-stop-name', 'listed-stop-names', 'weather']) {
     map.setPaintProperty(id, 'text-color', contrast);
     map.setPaintProperty(id, 'text-halo-color', base);
   }
@@ -131,7 +133,7 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
 export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   addArrow(map);
   addSigns(map);
-  for (const id of ['tracks', 'closures', 'closure-areas', 'closure-signs', 'weather', 'route', 'route-stops', 'chosen-stop', 'stations', 'buses', 'trains', 'selected']) {
+  for (const id of ['tracks', 'closures', 'closure-areas', 'closure-signs', 'weather', 'route', 'route-stops', 'chosen-stop', 'listed-stops', 'position', 'stations', 'buses', 'trains', 'selected']) {
     map.addSource(id, { type: 'geojson', data: EMPTY });
   }
   map.addLayer({
@@ -318,6 +320,19 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       filter: ['==', ['get', 'kind'], kind],
     });
   }
+  map.addLayer({
+    id: 'listed-stops', type: 'circle', source: 'listed-stops',
+    paint: { 'circle-radius': 7, 'circle-stroke-width': 3 },
+  });
+  map.addLayer({
+    id: 'listed-stop-names', type: 'symbol', source: 'listed-stops', minzoom: 14,
+    layout: { 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [1.1, 0], 'text-max-width': 12 },
+    paint: { 'text-halo-width': 1.8 },
+  });
+  map.addLayer({
+    id: 'position', type: 'circle', source: 'position',
+    paint: { 'circle-radius': 8, 'circle-color': '#1a73ff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 },
+  });
   map.addLayer({
     id: 'chosen-stop', type: 'circle', source: 'chosen-stop',
     paint: { 'circle-radius': 15, 'circle-color': 'transparent', 'circle-stroke-width': 3 },

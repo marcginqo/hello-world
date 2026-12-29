@@ -12,6 +12,10 @@ import { FlyControls, type FlyStatus } from './FlyControls.tsx';
 import { type MapItem, MapView, type VehicleRef } from './MapView.tsx';
 import { RideCard } from './RideCard.tsx';
 import { StopCard } from './StopCard.tsx';
+import { StopsCard } from './StopsCard.tsx';
+import { Star } from './Star.tsx';
+import { useFavourites } from './useFavourites.ts';
+import { type StopListKind, useStopList } from './useStopList.ts';
 import { skyUrl } from './sky.ts';
 import { BUS_KINDS, type BusKind, busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
 import { type Light, nextChange, useTheme } from './theme.ts';
@@ -85,6 +89,10 @@ export function App() {
   const theme = useTheme(light);
   const [selected, setSelected] = useState<VehicleRef | null>(null);
   const [item, setItem] = useState<MapItem | null>(null);
+  const { favourites, toggle: toggleFavourite } = useFavourites();
+  // Someone with favourites wants to see those first.
+  const [listKind, setListKind] = useState<StopListKind | null>(() => (favourites.length ? 'favourites' : null));
+  const list = useStopList(listKind, favourites);
   const [center, setCenter] = useState({ lon: -123.12, lat: 49.27 });
   const [routeRequest, setRouteRequest] = useState(0);
   const [ride, setRide] = useState<VehicleRef | null>(null);
@@ -133,6 +141,7 @@ export function App() {
   const trip = useTrip(rideVehicle ?? selectedVehicle);
   const startRide = (vehicle: VehicleRef | null) => {
     setRide(vehicle);
+    setListKind(null);
     setSelected(null);
     setFlying(false);
   };
@@ -171,6 +180,8 @@ export function App() {
         closures={closures}
         weather={weather}
         stop={stop}
+        listed={list.stops}
+        position={list.position}
         onCenter={setCenter}
         onSelectItem={(tapped) => {
           setItem(tapped);
@@ -192,7 +203,15 @@ export function App() {
         />
       )}
       {flying && <FlyControls controls={flyControls} status={flyStatus} onLeave={() => setFlying(false)} />}
-      {stop && <StopCard key={stop.id} id={stop.id} lines={lines} theme={theme} onClose={() => setItem(null)} />}
+      {stop && <StopCard key={stop.id} id={stop.id} lines={lines} theme={theme} onClose={() => setItem(null)}
+        favourite={favourites.some((f) => f.id === stop.id)} onFavourite={toggleFavourite} />}
+      {listKind && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
+        <StopsCard
+          kind={listKind} list={list} favourites={favourites} lines={lines} theme={theme}
+          onStop={({ id, lon, lat }) => setItem({ kind: 'stop', id, lon, lat, zoomIn: true })}
+          onFavourite={toggleFavourite} onClose={() => setListKind(null)}
+        />
+      )}
       {selected && selectedVehicle && !ride && !stop && (
         <VehicleCard
           key={selected.id} vehicle={selectedVehicle} line={lineOf(selectedVehicle)} trip={trip} theme={theme}
@@ -202,7 +221,7 @@ export function App() {
       )}
       {closure && !selectedVehicle && <ClosureCard closure={closure} onClose={() => setItem(null)} />}
       {weatherPlace && !selectedVehicle && <WeatherCard place={weatherPlace} onClose={() => setItem(null)} />}
-      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && !stop && (
+      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && !stop && !listKind && (
         <div className="actions">
           <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
             Ride along
@@ -218,6 +237,26 @@ export function App() {
           >
             Fly
           </button>
+          <button
+            type="button" className="primary"
+            onClick={() => {
+              setListKind('near');
+              if (window.innerWidth <= 720) setOpen(false);
+            }}
+          >
+            Near me
+          </button>
+          {favourites.length > 0 && (
+            <button
+              type="button" className="primary favourites-button" aria-label="Favourite stops"
+              onClick={() => {
+                setListKind('favourites');
+                if (window.innerWidth <= 720) setOpen(false);
+              }}
+            >
+              <Star filled={false} />
+            </button>
+          )}
         </div>
       )}
       <section className="panel" aria-label="Vehicles shown" hidden={ride !== null || flying}>

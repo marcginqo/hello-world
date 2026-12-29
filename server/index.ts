@@ -2,8 +2,9 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import compression from 'compression';
 import express from 'express';
-import type { BusesResponse, StopResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
+import type { BusesResponse, NearResponse, StopResponse, StopsResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
 import { busStop } from './arrivals.ts';
+import { type PlacedStop, servedStops, stopsNear } from './near.ts';
 import { readClosures } from './closures.ts';
 import { readWeather } from './weather.ts';
 import { config } from './config.ts';
@@ -11,6 +12,8 @@ import { DailyQuota } from './quota.ts';
 import { RailTimetable } from './rail.ts';
 import { BusFeed } from './realtime.ts';
 import { StaticFeed, type StaticData } from './static.ts';
+
+const MAX_STOPS = 20;
 
 const epoch = () => Math.floor(Date.now() / 1000);
 
@@ -97,20 +100,61 @@ app.get('/api/trip', (req, res) => {
   else res.status(404).json({ message: 'No route for this vehicle' });
 });
 
-app.get('/api/stop', (req, res) => {
-  const id = String(req.query.id ?? '');
+const feeds = { translink: [translinkStatic, translink], bctransit: [bctransitStatic, bctransit] } as const;
+
+const timetablesLoading = () => !translinkStatic.data || !bctransitStatic.data;
+
+function readStop(id: string, now: number): StopResponse | null {
   const [kind = '', ...rest] = id.split(':');
   const stopId = rest.join(':');
-  const now = epoch();
-  const feeds = { translink: [translinkStatic, translink], bctransit: [bctransitStatic, bctransit] } as const;
   let stop: Omit<StopResponse, 'id' | 'now'> | null | undefined = null;
   if (kind === 'station') stop = railTimetable()?.station(stopId, now);
   else if (kind === 'translink' || kind === 'bctransit') {
     const [timetable, buses] = feeds[kind];
     stop = timetable.data && busStop(timetable.data, kind, stopId, buses.liveTrips(now), now);
   }
-  if (stop) res.set('Cache-Control', 'no-store').json({ id, now, ...stop } satisfies StopResponse);
+  return stop ? { id, now, ...stop } : null;
+}
+
+app.get('/api/stop', (req, res) => {
+  const stop = readStop(String(req.query.id ?? ''), epoch());
+  if (stop) res.set('Cache-Control', 'no-store').json(stop);
   else res.status(404).json({ message: 'Unknown stop' });
+});
+
+/** Several stops at once: /api/stops?id=…&id=… */
+app.get('/api/stops', (req, res) => {
+  const now = epoch();
+  const ids = [req.query.id ?? []].flat().map(String).slice(0, MAX_STOPS);
+  const stops = ids.flatMap((id) => readStop(id, now) ?? []);
+  res.set('Cache-Control', 'no-store').json({ now, loading: timetablesLoading(), stops } satisfies StopsResponse);
+});
+
+let everyStop: { sources: (StaticData | null)[]; stops: PlacedStop[] } | null = null;
+function allStops(): PlacedStop[] {
+  const sources = [translinkStatic.data, bctransitStatic.data];
+  if (!everyStop || sources.some((s, i) => s !== everyStop!.sources[i])) {
+    const rail = railTimetable();
+    everyStop = {
+      sources,
+      stops: [
+        ...(sources[0] ? servedStops(sources[0], 'translink', rail?.stopIds) : []),
+        ...(sources[1] ? servedStops(sources[1], 'bctransit') : []),
+        ...(rail?.network().stations.map(({ id, lon, lat }) => ({ id, lon, lat })) ?? []),
+      ],
+    };
+  }
+  return everyStop.stops;
+}
+
+/** The browser sends a rounded position and sorts by exact distance itself. */
+app.get('/api/near', (req, res) => {
+  const at = { lon: Number(req.query.lon), lat: Number(req.query.lat) };
+  if (!Number.isFinite(at.lon) || !Number.isFinite(at.lat)) {
+    res.status(400).json({ message: 'Needs lon and lat' });
+    return;
+  }
+  res.set('Cache-Control', 'no-store').json({ loading: timetablesLoading(), stops: stopsNear(allStops(), at) } satisfies NearResponse);
 });
 
 app.get('/api/weather', async (_req, res) => {

@@ -61,15 +61,32 @@ export class StopTimes {
     this.sequences[this.length++] = sequence;
   }
 
-  /** Every call at a stop, as row numbers with timetable seconds. Millions of rows take a few milliseconds. */
+  /** Rows sorted by stop, and where each stop's rows begin. Built on first use. */
+  private byStop: { starts: Uint32Array; rows: Uint32Array } | null = null;
+
+  private index() {
+    if (this.byStop?.rows.length !== this.length) {
+      const starts = new Uint32Array(this.stopIds.length + 1);
+      for (let row = 0; row < this.length; row++) starts[this.stops[row]! + 1]!++;
+      for (let i = 1; i < starts.length; i++) starts[i]! += starts[i - 1]!;
+      const rows = new Uint32Array(this.length);
+      const free = starts.slice();
+      for (let row = 0; row < this.length; row++) rows[free[this.stops[row]!]!++] = row;
+      this.byStop = { starts, rows };
+    }
+    return this.byStop!;
+  }
+
+  has(stopId: string): boolean {
+    return this.stopIndex.has(stopId);
+  }
+
+  /** Every call at a stop, as row numbers with timetable seconds. */
   at(stopId: string): { row: number; time: number }[] {
     const stop = this.stopIndex.get(stopId);
-    const rows: { row: number; time: number }[] = [];
-    if (stop === undefined) return rows;
-    for (let row = this.stops.indexOf(stop); row >= 0 && row < this.length; row = this.stops.indexOf(stop, row + 1)) {
-      rows.push({ row, time: this.times[row]! });
-    }
-    return rows;
+    if (stop === undefined) return [];
+    const { starts, rows } = this.index();
+    return Array.from(rows.subarray(starts[stop]!, starts[stop + 1]!), (row) => ({ row, time: this.times[row]! }));
   }
 
   schedule({ first, count }: Pick<Trip, 'first' | 'count'>): Schedule {

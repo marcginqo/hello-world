@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 
-/** Fetches JSON on an interval, pausing while the tab is hidden. */
-export function usePolling<T>(url: string, seconds: number) {
+/** Fetches JSON on an interval, pausing while the tab is hidden. Without a url it does nothing. */
+export function usePolling<T>(url: string | null, seconds: number) {
   const [data, setData] = useState<T | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!url) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | null = null;
 
