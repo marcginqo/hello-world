@@ -58,11 +58,12 @@ All of these are assumptions, not city figures. Weights, cut-offs, densities and
 
 ## Rezoning applications
 
-Source: the city's [Major Development Projects report](https://www.burnaby.ca/sites/default/files/acquiadam/2024-08/Major-Development-Projects.pdf), updated to November 24, 2026. It lists 140 applications. 78 can be used, 54 have no home count, 6 look replaced by a newer application and 2 give no usable address. The corrections and the reason for each are at the top of `pipeline/rezonings.py`. Three need a check by someone who knows the sites:
+Source: the city's [Major Development Projects report](https://www.burnaby.ca/sites/default/files/acquiadam/2024-08/Major-Development-Projects.pdf), updated to November 24, 2026. It lists 140 applications. 78 can be used, 54 have no home count, 6 look replaced by a newer application and 2 give no usable address. The corrections and the reason for each are at the top of `pipeline/rezonings.py`. Two need a check by someone who knows the sites:
 
 - 23-14 is treated as replaced by 25-10. Both describe phase 1A at 6800 Lougheed Highway.
-- 22-32 and 25-02 are both counted at 7000 Lougheed Highway. They may overlap.
 - 14-26 and 20-03 share a site at 7679 and 7701 18th Street. 14-26 is left out by default because it has stalled.
+
+22-32 and 25-02 at 7000 Lougheed Highway are separate homes, so both are counted: phase 1A (buildings A and G) and phase 1B (buildings F and J).
 
 Phase 1 of the Willingdon Lands (22-29) is placed on the site's remaining small lots, which is a guess.
 
