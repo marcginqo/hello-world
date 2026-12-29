@@ -5,7 +5,12 @@ export class Source<T> {
   private lastAttempt = 0;
   private inFlight: Promise<void> | null = null;
   readonly name: string;
-  private readonly options: { url: string; refreshSeconds: number; keepSeconds: number; check: (data: T, now: number) => void };
+  private readonly options: { url: string; refreshSeconds: number; keepSeconds: number; check: (data: T, now: number) => void;
+    /** For anything but JSON. */
+    decode?: (bytes: Uint8Array) => T;
+    /** Asked before each request, for sources with a limit. */
+    allow?: (now: number) => boolean;
+  };
 
   constructor(name: string, options: Source<T>['options']) {
     this.name = name;
@@ -14,9 +19,11 @@ export class Source<T> {
 
   private async download(now: number) {
     try {
+      if (this.options.allow?.(now) === false) throw new Error('Daily request limit reached');
       const res = await fetch(this.options.url, { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next = (await res.json()) as T;
+      const { decode } = this.options;
+      const next = decode ? decode(new Uint8Array(await res.arrayBuffer())) : ((await res.json()) as T);
       this.options.check(next, now);
       this.value = next;
       this.updatedAt = now;

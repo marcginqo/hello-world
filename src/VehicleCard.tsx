@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { Bus, LineStatus, Train, TripResponse, TripStop } from '../shared/types.ts';
+import type { Bus, LineStatus, ServiceAlert, Train, TripResponse, TripStop } from '../shared/types.ts';
 import { ageText, busTitle, delayOf, delayText, nextStopIndex, untilText } from './describe.ts';
+import { AlertList } from './AlertList.tsx';
 import { StopList } from './StopList.tsx';
 import { busColor, busKind, lineColor, SYSTEM_NAMES, textOn } from './systems.ts';
 import type { Theme } from './theme.ts';
@@ -10,6 +11,7 @@ interface Props {
   line: LineStatus | undefined;
   trip: TripResponse | null;
   theme: Theme;
+  alerts: ServiceAlert[];
   onRide: () => void;
   onStop: (stop: TripStop) => void;
   /** Missing while flying, when the pilot has the camera. */
@@ -52,7 +54,7 @@ export const vehicleColor = (vehicle: Bus | Train, line: LineStatus | undefined,
   'system' in vehicle ? busColor(busKind(vehicle), theme) : lineColor(line?.color, theme);
 
 /** Everything about the vehicle that was tapped. */
-export function VehicleCard({ vehicle, line, trip, theme, onRide, onStop, onRoute, onClose }: Props) {
+export function VehicleCard({ vehicle, line, trip, theme, alerts, onRide, onStop, onRoute, onClose }: Props) {
   const [open, setOpen] = useState(false);
   const bus = 'system' in vehicle ? vehicle : null;
   const late = bus && delayText(bus.delay);
@@ -75,6 +77,7 @@ export function VehicleCard({ vehicle, line, trip, theme, onRide, onStop, onRout
           GPS report {ageText(now - bus.reportedAt)}{bus.occupancy && `. ${bus.occupancy}`}
         </p>
       )}
+      {alerts.length > 0 && !open && <AlertList alerts={alerts} lines={[]} theme={theme} />}
       {open && trip && (
         <>
           <StopList stops={trip.stops} next={nextStopIndex(trip.stops, vehicle, now)} delay={delayOf(vehicle)} color={color} onStop={onStop} />

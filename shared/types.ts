@@ -156,6 +156,37 @@ export interface ClosuresResponse {
   closures: Closure[];
 }
 
+export interface AlertRoute {
+  /** Short bus route name; empty for trains. */
+  route: string;
+  /** Null for buses. */
+  lineId: string | null;
+  /** The route itself is affected, not just certain stops or trips on it. */
+  whole: boolean;
+}
+
+export interface ServiceAlert {
+  id: string;
+  system: BusSystem;
+  /** Such as "Detour"; null if the agency gave none. */
+  effect: string | null;
+  title: string;
+  detail: string;
+  /** Epoch seconds. */
+  until: number | null;
+  routes: AlertRoute[];
+  /** Ids as /api/stop takes them. */
+  stops: string[];
+  /** Names of those stops, without repeats. */
+  places: string[];
+}
+
+export interface AlertsResponse {
+  /** Names of agencies whose alerts can't be read. */
+  missing: string[];
+  alerts: ServiceAlert[];
+}
+
 export type Sky =
   | 'sun' | 'moon' | 'partly' | 'partly-night' | 'cloud' | 'rain' | 'snow' | 'storm' | 'fog';
 

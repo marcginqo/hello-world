@@ -52,6 +52,13 @@ export class RailTimetable {
     return schedule;
   }
 
+  /** The station a platform, or the station's own entry, belongs to. */
+  stationOf(stopId: string): string | null {
+    this.stationIds ??= new Set([...this.stopIds].flatMap((id) => [id, this.data.stops.get(id)?.parent || id]));
+    return this.stationIds.has(stopId) ? this.stationName(stopId) : null;
+  }
+  private stationIds: Set<string> | null = null;
+
   private stationName(stopId: string): string {
     const stop = this.data.stops.get(stopId);
     const parent = stop?.parent ? this.data.stops.get(stop.parent) : undefined;

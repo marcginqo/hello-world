@@ -43,3 +43,10 @@ export function nextStopIndex(stops: TripStop[], vehicle: Bus | Train, now: numb
   const delay = delayOf(vehicle);
   return stops.findIndex((s) => s.time + delay > now);
 }
+
+export function dateText(epoch: number): string {
+  // A second earlier, so a day that ends at midnight keeps its own date.
+  const at = epoch - 1;
+  return new Date((at + pacificOffsetSeconds(at)) * 1000)
+    .toLocaleDateString('en-CA', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+}

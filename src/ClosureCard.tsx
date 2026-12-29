@@ -1,13 +1,6 @@
 import type { Closure } from '../shared/types.ts';
-import { pacificOffsetSeconds } from '../shared/time.ts';
+import { dateText } from './describe.ts';
 import { CloseButton } from './VehicleCard.tsx';
-
-function dateText(epoch: number): string {
-  // A second earlier, so a day that ends at midnight keeps its own date.
-  const at = epoch - 1;
-  return new Date((at + pacificOffsetSeconds(at)) * 1000)
-    .toLocaleDateString('en-CA', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
-}
 
 export function ClosureCard({ closure, onClose }: { closure: Closure; onClose: () => void }) {
   return (

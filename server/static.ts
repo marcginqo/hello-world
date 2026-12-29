@@ -179,7 +179,7 @@ const DAY_COLUMNS = [
 ];
 
 /** SkyTrain is type 1 and West Coast Express type 2. */
-const isRail = (type: number) => type === 1 || type === 2;
+export const isRail = (type: number) => type === 1 || type === 2;
 
 export function parseGtfsTime(value: string): number {
   const [h = 0, m = 0, s = 0] = value.trim().split(':').map(Number);

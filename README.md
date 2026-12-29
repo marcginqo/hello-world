@@ -55,7 +55,7 @@ For production, `npm run build` then `npm start` serves the app and API together
 2. Choose **New**, then **Blueprint**, and pick this repository and the branch that has the app.
 3. Enter your TransLink key when asked for `TRANSLINK_API_KEY`, then deploy.
 
-The free plan sleeps after 15 minutes without visitors, and the next visit takes a minute or more to load. The daily request count resets whenever the service restarts.
+The free plan sleeps after 15 minutes without visitors, and the next visit takes about 20 seconds to load. The daily request count resets whenever the service restarts.
 
 ### How it works
 
@@ -63,7 +63,7 @@ The free plan sleeps after 15 minutes without visitors, and the next visit takes
 - `src/` is the React and MapLibre front end. The basemap is OpenFreeMap data in a style of its own (`mapStyle.ts`); `models.ts` and `VehicleLayer.ts` draw the 3D vehicles, and `camera.ts` holds the ride cameras.
 - `shared/` holds the API types and Pacific time handling. BC stayed on UTC-7 in November 2026, which older timezone data gets wrong.
 
-A TransLink key allows 1,000 requests a day. The server polls every 90 seconds (`TRANSLINK_POLL_SECONDS`) and stops at 980 a day.
+A TransLink key allows 1,000 requests a day. The server asks for bus positions every 100 seconds (`TRANSLINK_POLL_SECONDS`) and for service alerts every 15 minutes, 960 a day in all, and stops at 980.
 
 ### Checks
 

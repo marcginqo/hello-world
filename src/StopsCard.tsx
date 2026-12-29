@@ -1,4 +1,6 @@
-import type { LineStatus, StopResponse } from '../shared/types.ts';
+import type { LineStatus, ServiceAlert, StopResponse } from '../shared/types.ts';
+import { AlertIcon } from './AlertList.tsx';
+import { alertsAtStop } from './alerts.ts';
 import { Arrivals, TimesNote } from './Arrivals.tsx';
 import { distanceText, metresApart } from './nearby.ts';
 import { Star } from './Star.tsx';
@@ -13,6 +15,7 @@ interface Props {
   favourites: Favourite[];
   lines: LineStatus[];
   theme: Theme;
+  alerts: ServiceAlert[];
   onStop: (stop: StopResponse) => void;
   onFavourite: (stop: Favourite) => void;
   onClose: () => void;
@@ -21,7 +24,7 @@ interface Props {
 /** Room for the busiest routes; tapping the stop shows the rest. */
 const ROUTES_SHOWN = 4;
 
-export function StopsCard({ kind, list, favourites, lines, theme, onStop, onFavourite, onClose }: Props) {
+export function StopsCard({ kind, list, favourites, lines, theme, alerts, onStop, onFavourite, onClose }: Props) {
   const { stops, now, position, message, complete } = list;
   const isFavourite = (id: string) => favourites.some((f) => f.id === id);
   const gone = kind === 'favourites' && complete ? favourites.filter((f) => !stops.some((s) => s.id === f.id)) : [];
@@ -30,6 +33,15 @@ export function StopsCard({ kind, list, favourites, lines, theme, onStop, onFavo
       <Star filled={isFavourite(id)} />
     </button>
   );
+  /** Only what concerns the stop itself; its own card has the rest. */
+  const warning = (stop: StopResponse) => {
+    const [first, ...others] = alertsAtStop(alerts, stop.id);
+    return first && (
+      <button type="button" className="stop-alert" onClick={() => onStop(stop)}>
+        <AlertIcon /><span>{others.length ? `${others.length + 1} alerts at this stop` : first.title}</span>
+      </button>
+    );
+  };
   return (
     <section className="vehicle-card" aria-label={kind === 'near' ? 'Stops near me' : 'Favourite stops'}>
       <header>
@@ -46,6 +58,7 @@ export function StopsCard({ kind, list, favourites, lines, theme, onStop, onFavo
               {kind === 'near' && position && <span>{distanceText(metresApart(position, stop))}</span>}
               {star(stop)}
             </div>
+            {warning(stop)}
             {stop.groups.length
               ? <Arrivals groups={stop.groups.slice(0, ROUTES_SHOWN)} now={now} lines={lines} theme={theme} />
               : <p>Nothing scheduled in the next 24 hours.</p>}

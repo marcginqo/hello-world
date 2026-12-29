@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import compression from 'compression';
 import express from 'express';
-import type { BusesResponse, NearResponse, StopResponse, StopsResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
+import type { AlertsResponse, BusesResponse, NearResponse, StopResponse, StopsResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
+import { currentAlerts, decodeAlerts } from './alerts.ts';
 import { busStop } from './arrivals.ts';
 import { type PlacedStop, servedStops, stopsNear } from './near.ts';
 import { readClosures } from './closures.ts';
@@ -11,6 +12,7 @@ import { config } from './config.ts';
 import { DailyQuota } from './quota.ts';
 import { RailTimetable } from './rail.ts';
 import { BusFeed } from './realtime.ts';
+import { Source } from './source.ts';
 import type { StaticData } from './static.ts';
 import { bctransitStatic, translinkStatic } from './timetables.ts';
 
@@ -19,14 +21,13 @@ const MAX_STOPS = 20;
 const epoch = () => Math.floor(Date.now() / 1000);
 
 const { apiKey } = config.translink;
+const quota = new DailyQuota(path.join(config.cacheDir, 'translink-usage.json'), config.translink.dailyLimit);
+const translinkUrl = (url: string) => (apiKey ? `${url}?apikey=${encodeURIComponent(apiKey)}` : null);
 const translink = new BusFeed({
   system: 'translink',
-  url: apiKey ? `${config.translink.positionsUrl}?apikey=${encodeURIComponent(apiKey)}` : null,
+  url: translinkUrl(config.translink.positionsUrl),
   pollSeconds: config.translink.pollSeconds,
-  quota: new DailyQuota(
-    path.join(config.cacheDir, 'translink-usage.json'),
-    config.translink.dailyLimit,
-  ),
+  quota,
   timetable: () => translinkStatic.data,
 });
 const bctransit = new BusFeed({
@@ -157,6 +158,27 @@ app.get('/api/near', (req, res) => {
 
 app.get('/api/weather', async (_req, res) => {
   res.set('Cache-Control', 'no-store').json(await readWeather(epoch()));
+});
+
+const alertSource = (name: string, url: string | null, refreshSeconds: number, allow?: (now: number) => boolean) =>
+  url ? new Source(`${name} alerts`, { url, refreshSeconds, keepSeconds: 3 * 3600, decode: decodeAlerts, check: () => {}, allow }) : null;
+const alertSources = {
+  translink: alertSource('TransLink', translinkUrl(config.translink.alertsUrl), config.translink.alertsSeconds, (now) => quota.take(now)),
+  bctransit: alertSource('BC Transit', config.bctransit.alertsUrl, config.bctransit.alertsSeconds),
+};
+
+app.get('/api/alerts', async (_req, res) => {
+  const now = epoch();
+  const [a, b] = await Promise.all([alertSources.translink?.read(now), alertSources.bctransit?.read(now)]);
+  const rail = railTimetable();
+  const [ta, tb] = [translinkStatic.data, bctransitStatic.data];
+  const ours = a && ta && currentAlerts(a, 'translink', ta, now, (id) => rail?.stationOf(id) ?? null);
+  const theirs = b && tb && currentAlerts(b, 'bctransit', tb, now);
+  const body: AlertsResponse = {
+    missing: [...(ours ? [] : ['TransLink']), ...(theirs ? [] : ['BC Transit'])],
+    alerts: [...(ours || []), ...(theirs || [])],
+  };
+  res.set('Cache-Control', 'no-store').json(body);
 });
 
 app.get('/api/closures', async (_req, res) => {

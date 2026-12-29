@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatPacificTime } from '../shared/time.ts';
 import type {
-  Bus, BusesResponse, BusSystem, ClosuresResponse, LineStatus, NetworkResponse, SourceStatus, Train, TrainsResponse, WeatherPlace,
+  AlertsResponse, Bus, BusesResponse, BusSystem, ClosuresResponse, LineStatus, NetworkResponse, SourceStatus, Train, TrainsResponse, WeatherPlace,
   WeatherResponse,
 } from '../shared/types.ts';
 import { AREAS, type AreaId } from './areas.ts';
 import type { CameraMode } from './camera.ts';
+import { AlertIcon } from './AlertList.tsx';
+import { alertsForVehicle } from './alerts.ts';
+import { AlertsCard } from './AlertsCard.tsx';
 import { ClosureCard } from './ClosureCard.tsx';
 import type { FlyControls as Controls } from './fly.ts';
 import { FlyControls, type FlyStatus } from './FlyControls.tsx';
@@ -81,6 +84,9 @@ export function App() {
   const { data: trainData, failed: trainsFailed } = usePolling<TrainsResponse>('/api/trains', 20);
   const { data: closureData } = usePolling<ClosuresResponse>('/api/closures', 120);
   const { data: weatherData } = usePolling<WeatherResponse>('/api/weather', 300);
+  const { data: alertData } = usePolling<AlertsResponse>('/api/alerts', 120);
+  const alerts = alertData?.alerts ?? [];
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const network = useNetwork(trainData?.ready ?? false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
@@ -142,6 +148,7 @@ export function App() {
   const startRide = (vehicle: VehicleRef | null) => {
     setRide(vehicle);
     setListKind(null);
+    setAlertsOpen(false);
     setSelected(null);
     setFlying(false);
   };
@@ -164,6 +171,8 @@ export function App() {
       if (!next.delete(id)) next.add(id);
       return next;
     });
+
+  const showAlerts = alertsOpen && alertData && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace;
 
   const count = (system: BusSystem) => busData?.buses.filter((b) => b.system === system).length ?? 0;
 
@@ -203,25 +212,26 @@ export function App() {
         />
       )}
       {flying && <FlyControls controls={flyControls} status={flyStatus} onLeave={() => setFlying(false)} />}
-      {stop && <StopCard key={stop.id} id={stop.id} lines={lines} theme={theme} onClose={() => setItem(null)}
+      {stop && <StopCard key={stop.id} id={stop.id} lines={lines} theme={theme} alerts={alerts} onClose={() => setItem(null)}
         favourite={favourites.some((f) => f.id === stop.id)} onFavourite={toggleFavourite} />}
-      {listKind && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
+      {showAlerts && <AlertsCard data={alertData} lines={lines} theme={theme} onClose={() => setAlertsOpen(false)} />}
+      {listKind && !showAlerts && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
         <StopsCard
-          kind={listKind} list={list} favourites={favourites} lines={lines} theme={theme}
+          kind={listKind} list={list} favourites={favourites} lines={lines} theme={theme} alerts={alerts}
           onStop={({ id, lon, lat }) => setItem({ kind: 'stop', id, lon, lat, zoomIn: true })}
           onFavourite={toggleFavourite} onClose={() => setListKind(null)}
         />
       )}
       {selected && selectedVehicle && !ride && !stop && (
         <VehicleCard
-          key={selected.id} vehicle={selectedVehicle} line={lineOf(selectedVehicle)} trip={trip} theme={theme}
+          key={selected.id} vehicle={selectedVehicle} line={lineOf(selectedVehicle)} trip={trip} theme={theme} alerts={alertsForVehicle(alerts, selectedVehicle)}
           onRide={() => startRide(selected)} onStop={({ id, lon, lat }) => setItem({ kind: 'stop', id, lon, lat, zoomIn: true })} onClose={() => setSelected(null)}
           onRoute={flying ? undefined : () => setRouteRequest((n) => n + 1)}
         />
       )}
       {closure && !selectedVehicle && <ClosureCard closure={closure} onClose={() => setItem(null)} />}
       {weatherPlace && !selectedVehicle && <WeatherCard place={weatherPlace} onClose={() => setItem(null)} />}
-      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && !stop && !listKind && (
+      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && !stop && !listKind && !showAlerts && (
         <div className="actions">
           <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
             Ride along
@@ -232,6 +242,7 @@ export function App() {
               setFlyStatus(null);
               setSelected(null);
               setItem(null);
+              setAlertsOpen(false);
               setFlying(true);
             }}
           >
@@ -396,6 +407,19 @@ export function App() {
               and data from the City of Vancouver. Weather: Environment and Climate Change Canada.
             </footer>
           </div>
+        )}
+        {alertData && (
+          <button
+            type="button" className="alerts-button" aria-expanded={!!showAlerts}
+            onClick={() => {
+              setSelected(null);
+              setItem(null);
+              setAlertsOpen(!showAlerts);
+              if (window.innerWidth <= 720) setOpen(false);
+            }}
+          >
+            <AlertIcon /> Alerts
+          </button>
         )}
         {weatherHere && (
           <WeatherButton
