@@ -185,6 +185,8 @@ li .note { margin-left: 48px; }
 .alerts details[open] summary::after { transform: translateY(4px) rotate(225deg); }
 .alerts details > p { margin: 0 0 10px 32px; overflow-wrap: anywhere; }
 .alerts .alert-detail { color: var(--ink); white-space: pre-line; }
+.alerts details:not([open]) .alert-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.stop-alert span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .alert-place { display: block; color: var(--muted); font-size: 14px; }
 .alert-routes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 5px; color: var(--muted); font-size: 14px; }
 .alert-routes .plate { padding: 4px 6px 1px; border-radius: 4px; font-size: 13px; }

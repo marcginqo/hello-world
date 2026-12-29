@@ -33,8 +33,7 @@ export function AlertList({ alerts, lines, theme, plates = false }: Props) {
             <summary>
               <AlertIcon />
               <span>
-                {alert.effect && !alert.title.toLowerCase().includes(alert.effect.toLowerCase()) && <strong>{alert.effect}. </strong>}
-                {alert.title}
+                <span className="alert-title">{alert.title}</span>
                 {plates && alert.places.length > 0 && (
                   <span className="alert-place">
                     {alert.places.slice(0, 2).join(', ')}{alert.places.length > 2 && ` and ${alert.places.length - 2} more`}

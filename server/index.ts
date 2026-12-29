@@ -3,7 +3,7 @@ import path from 'node:path';
 import compression from 'compression';
 import express from 'express';
 import type { AlertsResponse, BusesResponse, NearResponse, StopResponse, StopsResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
-import { currentAlerts, decodeAlerts } from './alerts.ts';
+import { cancelledTrips, currentAlerts, decodeAlerts } from './alerts.ts';
 import { busStop } from './arrivals.ts';
 import { type PlacedStop, servedStops, stopsNear } from './near.ts';
 import { readClosures } from './closures.ts';
@@ -110,7 +110,9 @@ function readStop(id: string, now: number): StopResponse | null {
   if (kind === 'station') stop = railTimetable()?.station(stopId, now);
   else if (kind === 'translink' || kind === 'bctransit') {
     const [timetable, buses] = feeds[kind];
-    stop = timetable.data && busStop(timetable.data, kind, stopId, buses.liveTrips(now), now);
+    const alerts = alertSources[kind]?.latest(now);
+    const cancelled = alerts ? cancelledTrips(alerts, now) : undefined;
+    stop = timetable.data && busStop(timetable.data, kind, stopId, buses.liveTrips(now), now, cancelled);
   }
   return stop ? { id, now, ...stop } : null;
 }

@@ -5,11 +5,9 @@ import { isRail, type StaticData } from './static.ts';
 const { FeedMessage } = GtfsRealtime.transit_realtime;
 type Feed = GtfsRealtime.transit_realtime.IFeedMessage;
 
-/** GTFS numbers effects; the most disruptive come first here. */
-const EFFECTS: [number, string][] = [
-  [1, 'No service'], [2, 'Reduced service'], [3, 'Significant delays'], [4, 'Detour'], [6, 'Changed service'],
-  [9, 'Stop moved'], [11, 'Accessibility issue'], [5, 'Additional service'],
-];
+/** GTFS numbers for what an alert means, the most disruptive first: no, reduced and delayed service, then detours. */
+const WORST_FIRST = [1, 2, 3, 4, 6, 9, 11, 5];
+const NO_SERVICE = 1;
 /** An end further away than this is a placeholder. */
 const FAR_AWAY = 400 * 86400;
 
@@ -43,16 +41,27 @@ export function currentAlerts(
     let entry = found.get(key);
     if (!entry) {
       const effect = Number(alert.effect ?? 8);
-      const rank = EFFECTS.findIndex(([code]) => code === effect);
+      const rank = WORST_FIRST.indexOf(effect);
       entry = {
-        id: `${system}:${id}`, system, effect: EFFECTS[rank]?.[1] ?? null, title: title || detail.split('\n')[0]!,
-        detail: detail === title ? '' : detail, until: null, routes: [], stops: [], places: [], rank: rank < 0 ? EFFECTS.length : rank,
+        id: `${system}:${id}`, system, title: title || detail.split('\n')[0]!,
+        detail: detail === title ? '' : detail, until: null, routes: [], stops: [], trips: [], places: [], rank: rank < 0 ? WORST_FIRST.length : rank,
       };
       found.set(key, entry);
     }
     if (period && period.end - now < FAR_AWAY) entry.until = Math.max(entry.until ?? 0, period.end);
 
-    const { routes, stops, places } = entry;
+    const { routes, stops, trips, places } = entry;
+    const addStop = (stopId: string) => {
+      const station = stationOf(stopId);
+      const stop = station ? `station:${station}` : `${system}:${stopId}`;
+      if (!stops.includes(stop)) stops.push(stop);
+      const name = station ?? data.stops.get(stopId)?.name;
+      if (name && !places.includes(name)) places.push(name);
+    };
+    // Closed stops are often only named in the text, with the whole route marked as affected.
+    const code = /^Stop (\d{5})\b/.exec(title)?.[1];
+    const named = code && [...data.stops].find(([, stop]) => stop.code === code)?.[0];
+    if (named) addStop(named);
     const addRoute = (routeId: string, whole: boolean) => {
       const route = data.routes.get(routeId);
       if (!route) return;
@@ -63,17 +72,13 @@ export function currentAlerts(
     };
     for (const about of alert.informedEntity ?? []) {
       const routeId = about.routeId || about.trip?.routeId || data.trips.get(about.trip?.tripId ?? '')?.routeId;
-      if (routeId) addRoute(routeId, !about.stopId && !about.trip);
+      if (routeId) addRoute(routeId, !about.stopId && !about.trip && !named);
       else if (!about.stopId && Object.hasOwn(about, 'routeType') && isRail(about.routeType ?? -1)) {
         for (const route of data.routes.values()) if (route.type === about.routeType) addRoute(route.id, true);
       }
-      if (about.stopId) {
-        const station = stationOf(about.stopId);
-        const stop = station ? `station:${station}` : `${system}:${about.stopId}`;
-        if (!stops.includes(stop)) stops.push(stop);
-        const name = station ?? data.stops.get(about.stopId)?.name;
-        if (name && !places.includes(name)) places.push(name);
-      }
+      if (about.stopId) addStop(about.stopId);
+      const tripId = about.trip?.tripId;
+      if (tripId && !trips.includes(tripId)) trips.push(tripId);
     }
   }
   return [...found.values()]
@@ -81,4 +86,18 @@ export function currentAlerts(
     .map(({ rank: _, ...alert }) => ({
       ...alert, routes: alert.routes.sort((a, b) => a.route.localeCompare(b.route, 'en', { numeric: true })),
     }));
+}
+
+/** Trips that won't run, with the moment until which that holds. */
+export function cancelledTrips(feed: Feed, now: number): Map<string, number> {
+  const cancelled = new Map<string, number>();
+  for (const { alert } of feed.entity ?? []) {
+    if (Number(alert?.effect) !== NO_SERVICE) continue;
+    const period = alert!.activePeriod?.find((p) => Number(p.start ?? 0) <= now && now < (Number(p.end ?? 0) || Infinity));
+    // Trips return every day, so without an end there is no telling which day is meant.
+    const until = Number(period?.end ?? 0);
+    if (!until) continue;
+    for (const { trip } of alert!.informedEntity ?? []) if (trip?.tripId) cancelled.set(trip.tripId, until);
+  }
+  return cancelled;
 }

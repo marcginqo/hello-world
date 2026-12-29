@@ -35,6 +35,14 @@ describe('next buses at a stop', () => {
     expect(at('A', 5)).toMatchObject({ name: 'Stop A', code: '50001', groups: [{ route: '9', headsign: 'To B' }] });
     expect(minutesOf(at('A', 5))).toEqual([[10, false], [30, false]]);
   });
+  it('leaves out cancelled trips, unless the bus is running or it is about another day', () => {
+    const now = start + NINE + 5 * 60;
+    const from = (live: Map<string, { dayStart: number; delay: number }>, until: number) =>
+      minutesOf(busStop(data, 'translink', 'A', live, now, new Map([['t1', until]]))!);
+    expect(from(new Map(), now + 3600)[0]).toEqual([30, false]);
+    expect(from(new Map([['t1', { dayStart: start, delay: 60 }]]), now + 3600)[0]).toEqual([11, true]);
+    expect(from(new Map(), now + 60)[0]).toEqual([10, false]);
+  });
   it('counts in the delay of tracked buses', () => {
     expect(minutesOf(at('A', 5, [['t0', 420]]))).toEqual([[7, true], [10, false]]);
   });

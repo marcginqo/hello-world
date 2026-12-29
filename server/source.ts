@@ -32,6 +32,11 @@ export class Source<T> {
     }
   }
 
+  /** What was downloaded last, without asking for more. */
+  latest(now: number): T | null {
+    return now - this.updatedAt <= this.options.keepSeconds ? this.value : null;
+  }
+
   /** The last good copy, or null once it is too old: showing nothing beats showing old news. */
   async read(now: number): Promise<T | null> {
     if (!this.inFlight && now - this.lastAttempt >= this.options.refreshSeconds) {
@@ -39,6 +44,6 @@ export class Source<T> {
       this.inFlight = this.download(now).finally(() => (this.inFlight = null));
     }
     if (now - this.updatedAt > this.options.keepSeconds) await this.inFlight;
-    return now - this.updatedAt <= this.options.keepSeconds ? this.value : null;
+    return this.latest(now);
   }
 }

@@ -168,8 +168,6 @@ export interface AlertRoute {
 export interface ServiceAlert {
   id: string;
   system: BusSystem;
-  /** Such as "Detour"; null if the agency gave none. */
-  effect: string | null;
   title: string;
   detail: string;
   /** Epoch seconds. */
@@ -177,6 +175,8 @@ export interface ServiceAlert {
   routes: AlertRoute[];
   /** Ids as /api/stop takes them. */
   stops: string[];
+  /** Set when it is about certain trips only, mostly cancelled ones. */
+  trips: string[];
   /** Names of those stops, without repeats. */
   places: string[];
 }

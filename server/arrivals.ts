@@ -47,6 +47,8 @@ export function groupCalls(calls: Call[], now: number, horizon = HORIZON): Group
 /** Buses due at a stop: by GPS where the bus is being tracked, otherwise by timetable. */
 export function busStop(
   data: StaticData, system: 'translink' | 'bctransit', stopId: string, live: Map<string, LiveTrip>, now: number,
+  /** Trips that won't run, with the moment until which that holds. */
+  cancelled: ReadonlyMap<string, number> = new Map(),
 ): Omit<StopResponse, 'id' | 'now'> | null {
   const stop = data.stops.get(stopId);
   if (!stop) return null;
@@ -63,6 +65,8 @@ export function busStop(
       const tracked = live.get(trip.id);
       const delay = tracked?.dayStart === start ? tracked.delay : null;
       const due = start + time + (delay ?? 0);
+      // A bus that reports its position is running after all.
+      if (delay === null && due <= (cancelled.get(trip.id) ?? 0)) continue;
       if (due < now - 60 || due > now + HORIZON) continue;
       if (!running.has(trip.serviceId)) running.set(trip.serviceId, runsOn(data.calendar, trip.serviceId, date));
       if (!running.get(trip.serviceId)) continue;

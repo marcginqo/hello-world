@@ -11,17 +11,25 @@ export const alertsAtStop = (alerts: ServiceAlert[], stopId: string) => alerts.f
 /** Alerts about the stop itself, then about the routes that call there. */
 export function alertsForStop(alerts: ServiceAlert[], { id, groups }: Pick<StopResponse, 'id' | 'groups'>): ServiceAlert[] {
   const here = alertsAtStop(alerts, id);
-  const routes = alerts.filter((a) => !here.includes(a) && a.routes.some((r) => r.whole && groups.some((g) =>
+  const routes = alerts.filter((a) => !here.includes(a) && a.routes.some((r) => (r.whole || a.trips.length > 0) && groups.some((g) =>
     g.system ? a.system === g.system && r.lineId === null && r.route === g.route : r.lineId === g.lineId)));
   return [...here, ...routes];
+}
+
+/** By route name, or any words in the message. */
+export function searchAlerts(alerts: ServiceAlert[], query: string): ServiceAlert[] {
+  const words = query.trim().toLowerCase();
+  if (!words) return alerts;
+  const routes = alerts.filter((a) => a.routes.some((r) => r.route.toLowerCase() === words));
+  return routes.length ? routes : alerts.filter((a) => [a.title, a.detail, ...a.places].join(' ').toLowerCase().includes(words));
 }
 
 /** Trains reach the most people, so they come first. */
 export function sections(alerts: ServiceAlert[]): { name: string; alerts: ServiceAlert[] }[] {
   const kind = (a: ServiceAlert) =>
     a.routes.some((r) => r.lineId) || a.stops.some((s) => s.startsWith('station:')) ? 'Trains and stations'
-      : a.routes.some((r) => r.whole) ? 'Bus routes'
-        : a.stops.length ? 'Bus stops' : 'General';
+      : a.stops.length ? 'Bus stops'
+        : a.routes.length ? 'Bus routes' : 'General';
   return ['General', 'Trains and stations', 'Bus routes', 'Bus stops']
     .map((name) => ({ name, alerts: alerts.filter((a) => kind(a) === name) }))
     .filter((s) => s.alerts.length > 0);
