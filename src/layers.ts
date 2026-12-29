@@ -122,7 +122,7 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
     map.setPaintProperty(id, 'text-color', contrast);
     map.setPaintProperty(id, 'text-halo-color', base);
   }
-  map.setPaintProperty('selected', 'circle-stroke-color', contrast);
+  for (const id of ['selected', 'chosen-stop']) map.setPaintProperty(id, 'circle-stroke-color', contrast);
   map.setPaintProperty('buses', 'circle-stroke-color', base);
   map.setPaintProperty('trains', 'circle-color', base);
   map.setPaintProperty('bus-picture-routes', 'text-halo-color', base);
@@ -131,7 +131,7 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
 export function addLayers(map: MapLibre, models: CustomLayerInterface) {
   addArrow(map);
   addSigns(map);
-  for (const id of ['tracks', 'closures', 'closure-areas', 'closure-signs', 'weather', 'route', 'route-stops', 'stations', 'buses', 'trains', 'selected']) {
+  for (const id of ['tracks', 'closures', 'closure-areas', 'closure-signs', 'weather', 'route', 'route-stops', 'chosen-stop', 'stations', 'buses', 'trains', 'selected']) {
     map.addSource(id, { type: 'geojson', data: EMPTY });
   }
   map.addLayer({
@@ -318,6 +318,10 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       filter: ['==', ['get', 'kind'], kind],
     });
   }
+  map.addLayer({
+    id: 'chosen-stop', type: 'circle', source: 'chosen-stop',
+    paint: { 'circle-radius': 15, 'circle-color': 'transparent', 'circle-stroke-width': 3 },
+  });
   map.addLayer({
     id: 'selected', type: 'circle', source: 'selected',
     paint: { 'circle-radius': 24, 'circle-color': 'transparent', 'circle-stroke-width': 3 },

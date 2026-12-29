@@ -17,6 +17,9 @@ export interface Route {
 }
 
 export interface Trip {
+  id: string;
+  routeId: string;
+  serviceId: string;
   headsign: string;
   shapeId: string;
   /** Position and number of this trip's rows in StopTimes. */
@@ -58,7 +61,18 @@ export class StopTimes {
     this.sequences[this.length++] = sequence;
   }
 
-  schedule({ first, count }: Trip): Schedule {
+  /** Every call at a stop, as row numbers with timetable seconds. Millions of rows take a few milliseconds. */
+  at(stopId: string): { row: number; time: number }[] {
+    const stop = this.stopIndex.get(stopId);
+    const rows: { row: number; time: number }[] = [];
+    if (stop === undefined) return rows;
+    for (let row = this.stops.indexOf(stop); row >= 0 && row < this.length; row = this.stops.indexOf(stop, row + 1)) {
+      rows.push({ row, time: this.times[row]! });
+    }
+    return rows;
+  }
+
+  schedule({ first, count }: Pick<Trip, 'first' | 'count'>): Schedule {
     return smoothSchedule(
       [...this.times.subarray(first, first + count)],
       [...this.distances.subarray(first, first + count)],
@@ -66,7 +80,7 @@ export class StopTimes {
   }
 
   /** A trip's stops in order, with their distance along the route. */
-  stopsOf({ first, count }: Trip): { stopId: string; distance: number }[] {
+  stopsOf({ first, count }: Pick<Trip, 'first' | 'count'>): { stopId: string; distance: number }[] {
     return Array.from({ length: count }, (_, i) => ({
       stopId: this.stopIds[this.stops[first + i]!]!, distance: this.distances[first + i]!,
     }));
@@ -91,6 +105,8 @@ export interface RailTrip {
 
 export interface Stop {
   name: string;
+  /** The number riders see on the sign. */
+  code: string;
   lat: number;
   lon: number;
   parent: string;
@@ -105,6 +121,8 @@ export interface Calendar {
 export interface StaticData {
   routes: Map<string, Route>;
   trips: Map<string, Trip>;
+  /** The trip that a row of stopTimes belongs to. */
+  tripOfRow: (row: number) => Trip | undefined;
   stopTimes: StopTimes;
   stops: Map<string, Stop>;
   railTrips: RailTrip[];
@@ -124,10 +142,33 @@ export function parseGtfsTime(value: string): number {
   return h * 3600 + m * 60 + s;
 }
 
+/** Finds a row's trip by halving, as trips are stored in row order. */
+export function tripFinder(inRowOrder: Trip[]) {
+  return (row: number): Trip | undefined => {
+    let lo = 0;
+    let hi = inRowOrder.length;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (inRowOrder[mid]!.first <= row) lo = mid;
+      else hi = mid;
+    }
+    const trip = inRowOrder[lo];
+    return trip && row >= trip.first && row < trip.first + trip.count ? trip : undefined;
+  };
+}
+
 export async function parseStatic(zipPath: string): Promise<StaticData> {
+  const inRowOrder: Trip[] = [];
+  // Keeps one copy of texts that thousands of trips repeat.
+  const texts = new Map<string, string>();
+  const shared = (text: string) => {
+    if (!texts.has(text)) texts.set(text, text);
+    return texts.get(text)!;
+  };
   const data: StaticData = {
     routes: new Map(),
     trips: new Map(),
+    tripOfRow: tripFinder(inRowOrder),
     stopTimes: new StopTimes(),
     stops: new Map(),
     railTrips: [],
@@ -158,6 +199,7 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
     'stops.txt': (row) => {
       data.stops.set(row('stop_id'), {
         name: row('stop_name'),
+        code: row('stop_code'),
         lat: Number(row('stop_lat')),
         lon: Number(row('stop_lon')),
         parent: row('parent_station'),
@@ -177,7 +219,10 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
       const routeId = row('route_id');
       const headsign = row('trip_headsign');
       const shapeId = row('shape_id');
-      data.trips.set(id, { headsign, shapeId, first: 0, count: 0 });
+      data.trips.set(id, {
+        id, routeId: shared(routeId), serviceId: shared(row('service_id')), headsign: shared(headsign), shapeId: shared(shapeId),
+        first: 0, count: 0,
+      });
       if (!isRail(data.routes.get(routeId)?.type ?? -1)) return;
       rail.set(id, {
         id, routeId, headsign, shapeId,
@@ -194,7 +239,10 @@ export async function parseStatic(zipPath: string): Promise<StaticData> {
       if (id !== currentId) {
         currentId = id;
         current = data.trips.get(id);
-        if (current) Object.assign(current, { first: data.stopTimes.length, count: 0 });
+        if (current) {
+          Object.assign(current, { first: data.stopTimes.length, count: 0 });
+          inRowOrder.push(current);
+        }
       }
       if (!current) return;
       current.count++;

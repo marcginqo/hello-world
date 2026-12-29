@@ -1,5 +1,6 @@
-import type { LineStatus, NetworkResponse, Train, TripResponse } from '../shared/types.ts';
+import type { LineStatus, NetworkResponse, StopResponse, Train, TripResponse } from '../shared/types.ts';
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
+import { type Call, groupCalls } from './arrivals.ts';
 import { locate, pathWithTail, shapeCoordinates, type Schedule } from './motion.ts';
 import type { Calendar, RailTrip, StaticData } from './static.ts';
 
@@ -13,6 +14,11 @@ export function runsOn(calendar: Calendar, serviceId: string, date: string): boo
   ).getUTCDay();
   return weekly.days[weekday] ?? false;
 }
+
+const destination = (headsign: string) => headsign.replace(/^.*?\bTo\s+/i, '');
+
+/** Days to look ahead for a train, as West Coast Express rests at weekends. */
+const DAYS_AHEAD = 4;
 
 /** How far ahead to send train movement; browsers ask again well before it runs out. */
 const AHEAD = 60;
@@ -74,7 +80,7 @@ export class RailTimetable {
         trains.push({
           id: `${date}:${trip.id}`,
           lineId: trip.routeId,
-          headsign: trip.headsign.replace(/^.*?\bTo\s+/i, ''),
+          headsign: destination(trip.headsign),
           ...locate(shape, this.schedule(trip), seconds),
           path,
           nextStation: this.stationName(to.stopId),
@@ -96,9 +102,30 @@ export class RailTimetable {
       coordinates: shape ? shapeCoordinates(shape) : [],
       stops: trip.stops.flatMap(({ stopId, time }) => {
         const stop = this.data.stops.get(stopId);
-        return stop ? [{ name: this.stationName(stopId), lon: stop.lon, lat: stop.lat, time: start + time }] : [];
+        return stop ? [{ id: `station:${this.stationName(stopId)}`, name: this.stationName(stopId), lon: stop.lon, lat: stop.lat, time: start + time }] : [];
       }),
     };
+  }
+
+  /** The next trains in each direction at a station. */
+  station(name: string, now: number): Omit<StopResponse, 'id' | 'now'> | null {
+    const platforms = new Set([...this.data.stops.keys()].filter((id) => this.stationName(id) === name));
+    if (!platforms.size) return null;
+    const calls: Call[] = [];
+    for (let day = -1; day <= DAYS_AHEAD; day++) {
+      const date = serviceDate(now, day);
+      const start = serviceDayStart(date);
+      for (const trip of this.tripsOn(date)) {
+        trip.stops.forEach(({ stopId, time }, i) => {
+          if (start + time < now - 60 || !platforms.has(stopId)) return;
+          calls.push({
+            system: null, route: '', lineId: trip.routeId, headsign: destination(trip.headsign),
+            time: start + time, live: false, ends: i === trip.stops.length - 1,
+          });
+        });
+      }
+    }
+    return { name, code: null, groups: groupCalls(calls, now, DAYS_AHEAD * 24 * 3600) };
   }
 
   private lines() {
@@ -150,7 +177,7 @@ export class RailTimetable {
           const stop = this.data.stops.get(stopId);
           if (!stop) continue;
           const known = stations.get(name);
-          if (!known) stations.set(name, { name, lineIds: [route.id], lat: stop.lat, lon: stop.lon });
+          if (!known) stations.set(name, { id: `station:${name}`, name, lineIds: [route.id], lat: stop.lat, lon: stop.lon });
           else if (!known.lineIds.includes(route.id)) known.lineIds.push(route.id);
         }
       }

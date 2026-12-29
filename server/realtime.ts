@@ -2,7 +2,7 @@ import GtfsRealtime from 'gtfs-realtime-bindings';
 import type { Bus, BusSystem, SourceStatus, TripResponse } from '../shared/types.ts';
 import type { DailyQuota } from './quota.ts';
 import { serviceDate, serviceDayStart } from '../shared/time.ts';
-import { pathWithTail, project, shapeCoordinates, timeAt, type Schedule, type Shape } from './motion.ts';
+import { atKerb, pathWithTail, project, shapeCoordinates, timeAt, type Schedule, type Shape } from './motion.ts';
 import type { StaticData } from './static.ts';
 
 const { FeedMessage } = GtfsRealtime.transit_realtime;
@@ -109,7 +109,10 @@ export function busTrip(timetable: StaticData, bus: TrackedBus): TripResponse | 
     coordinates: shape ? shapeCoordinates(shape) : [],
     stops: timetable.stopTimes.stopsOf(trip).flatMap(({ stopId, distance }) => {
       const stop = timetable.stops.get(stopId);
-      return stop ? [{ name: stop.name, lon: stop.lon, lat: stop.lat, time: Math.round(day + timeAt(schedule, distance)) }] : [];
+      return stop ? [{
+        id: `${bus.system}:${stopId}`, name: stop.name, ...(shape ? atKerb(shape, stop, distance) : { lon: stop.lon, lat: stop.lat }),
+        time: Math.round(day + timeAt(schedule, distance)),
+      }] : [];
     }),
   };
 }
@@ -160,6 +163,15 @@ export function decodeBuses(
   }
   return buses;
 }
+
+/** How a tracked trip is running, on the service day that started at `dayStart`. */
+export interface LiveTrip {
+  dayStart: number;
+  delay: number;
+}
+
+/** Beyond this, the bus is more likely logged on to the wrong trip than really that far off. */
+const BELIEVABLE_DELAY = 40 * 60;
 
 interface FeedOptions {
   system: BusSystem;
@@ -227,6 +239,13 @@ export class BusFeed {
     const bus = this.decoded?.buses.find((b) => b.id === id);
     const timetable = this.decoded?.timetable;
     return bus && timetable ? busTrip(timetable, bus) : null;
+  }
+
+  liveTrips(now: number): Map<string, LiveTrip> {
+    return new Map((this.decoded?.buses ?? []).flatMap(({ tripId, placement, reportedAt }) =>
+      placement && now - reportedAt <= MAX_AGE && Math.abs(placement.delay) <= BELIEVABLE_DELAY
+        ? [[tripId, { dayStart: placement.dayStart, delay: placement.delay }] as const]
+        : []));
   }
 
   /** Placing buses on their routes is the slow part, so it happens once per download. */

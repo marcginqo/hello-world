@@ -8,10 +8,11 @@ const days = [false, true, true, true, true, true, false];
 const data: StaticData = {
   routes: new Map([['E', { id: 'E', shortName: '', longName: 'Expo Line', color: '#0033a0', type: 1 }]]),
   trips: new Map(),
+  tripOfRow: () => undefined,
   stopTimes: new StopTimes(),
   stops: new Map([
-    ['1', { name: 'Alpha Station @ Platform 1', lat: 49, lon: -123, parent: '' }],
-    ['2', { name: 'Beta Station Eastbound', lat: 49, lon: -122.9, parent: '' }],
+    ['1', { name: 'Alpha Station @ Platform 1', code: '', lat: 49, lon: -123, parent: '' }],
+    ['2', { name: 'Beta Station Eastbound', code: '', lat: 49, lon: -122.9, parent: '' }],
   ]),
   railTrips: [{
     id: 't', routeId: 'E', serviceId: 'wk', headsign: 'Expo Line To Beta', direction: '0', shapeId: 's',
@@ -56,5 +57,12 @@ describe('train positions', () => {
   });
   it('finds the next departure', () => {
     expect(rail.linesAt(start, [])[0]!.nextDeparture).toBe(start + 24 * 3600 + 10 * 60);
+  });
+  it('lists the next trains at a station, but not those that end there', () => {
+    const due = start + 24 * 3600 + 10 * 60;
+    expect(rail.station('Alpha', due - 60)!.groups[0]).toMatchObject({ lineId: 'E', headsign: 'Beta', arrivals: [{ time: due, live: false }, {}] });
+    // Nothing leaves Beta, so there the arrivals are shown.
+    expect(rail.station('Beta', due)!.groups[0]!.arrivals[0]!.time).toBe(due + 600);
+    expect(rail.station('Gamma', due)).toBeNull();
   });
 });

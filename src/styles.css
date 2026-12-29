@@ -7,6 +7,7 @@
   --accent: #ffdc3d;
   --on-accent: #101728;
   --focus: var(--accent);
+  --live: #2fd17a;
   --control: #5a6a90;
   --field: #101728;
   --warn: #ffb27a;
@@ -25,6 +26,7 @@
   --raised: #eef1f6;
   --line: #d3d9e3;
   --focus: #1d4ed8;
+  --live: #008a3f;
   --control: #7d879c;
   --field: #ffffff;
   --warn: #a83c06;
@@ -193,6 +195,16 @@ li .note { margin-left: 48px; }
   border-radius: 50%; border: 2px solid var(--route); background: var(--panel);
 }
 .stops span { flex: 1; }
+.stops button { flex: 1; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--control); text-underline-offset: 3px; }
+.stops button::after { content: ''; position: absolute; inset: 0; }
+.arrivals { list-style: none; margin: 10px 0 0; padding: 0; max-height: 34vh; overflow-y: auto; }
+.arrivals li { display: flex; align-items: center; gap: 11px; padding: 8px 0; border-top: 1px solid var(--line); }
+.arrivals .plate { min-width: 48px; padding: 6px 8px 3px; font-size: 15px; text-align: center; }
+.arrivals .headsign { flex: 1; min-width: 0; line-height: 1.25; }
+.arrivals .times { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.arrivals .times span { display: block; color: var(--muted); font-size: 14px; }
+.arrivals .times span:first-child { color: var(--ink); font-weight: 700; font-size: 16px; }
+.live::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--live); }
 .stops time { flex: none; font-variant-numeric: tabular-nums; }
 .stops .past { color: var(--muted); }
 .stops .next { font-weight: 700; background: var(--raised); border-radius: 6px; }

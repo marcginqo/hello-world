@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import compression from 'compression';
 import express from 'express';
-import type { BusesResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
+import type { BusesResponse, StopResponse, TrainsResponse, TripResponse } from '../shared/types.ts';
+import { busStop } from './arrivals.ts';
 import { readClosures } from './closures.ts';
 import { readWeather } from './weather.ts';
 import { config } from './config.ts';
@@ -94,6 +95,22 @@ app.get('/api/trip', (req, res) => {
   const trip: TripResponse | null = translink.tripOf(id) ?? bctransit.tripOf(id) ?? railTimetable()?.tripOf(id) ?? null;
   if (trip) res.set('Cache-Control', 'no-store').json(trip);
   else res.status(404).json({ message: 'No route for this vehicle' });
+});
+
+app.get('/api/stop', (req, res) => {
+  const id = String(req.query.id ?? '');
+  const [kind = '', ...rest] = id.split(':');
+  const stopId = rest.join(':');
+  const now = epoch();
+  const feeds = { translink: [translinkStatic, translink], bctransit: [bctransitStatic, bctransit] } as const;
+  let stop: Omit<StopResponse, 'id' | 'now'> | null | undefined = null;
+  if (kind === 'station') stop = railTimetable()?.station(stopId, now);
+  else if (kind === 'translink' || kind === 'bctransit') {
+    const [timetable, buses] = feeds[kind];
+    stop = timetable.data && busStop(timetable.data, kind, stopId, buses.liveTrips(now), now);
+  }
+  if (stop) res.set('Cache-Control', 'no-store').json({ id, now, ...stop } satisfies StopResponse);
+  else res.status(404).json({ message: 'Unknown stop' });
 });
 
 app.get('/api/weather', async (_req, res) => {

@@ -3,7 +3,7 @@ import { StopTimes } from '../server/static.ts';
 import type { Bus, Train } from '../shared/types.ts';
 import { nextStopIndex, untilText } from '../src/describe.ts';
 
-const stops = ['A', 'B', 'C'].map((name, i) => ({ name, lon: 0, lat: 0, time: 1000 + i * 100 }));
+const stops = ['A', 'B', 'C'].map((name, i) => ({ id: name, name, lon: 0, lat: 0, time: 1000 + i * 100 }));
 const bus = (delay: number | null, nextStop: string | null = null) => ({ delay, nextStop }) as Bus;
 
 describe('next stop', () => {
@@ -26,7 +26,7 @@ describe('next stop', () => {
 it('keeps the stops of each trip, also after growing', () => {
   const all = new StopTimes();
   for (let i = 0; i < 70_000; i++) all.push(i, i, i % 100, `s${i % 7}`);
-  expect(all.stopsOf({ headsign: '', shapeId: '', first: 69_998, count: 2 })).toEqual([
+  expect(all.stopsOf({ first: 69_998, count: 2 })).toEqual([
     { stopId: `s${69_998 % 7}`, distance: 69_998 }, { stopId: `s${69_999 % 7}`, distance: 69_999 },
   ]);
 });

@@ -79,6 +79,8 @@ export interface TrainsResponse {
 }
 
 export interface TripStop {
+  /** What /api/stop takes. */
+  id: string;
   name: string;
   lon: number;
   lat: number;
@@ -92,9 +94,28 @@ export interface TripResponse {
   stops: TripStop[];
 }
 
+export interface StopResponse {
+  id: string;
+  name: string;
+  /** The number on the bus stop sign. */
+  code: string | null;
+  now: number;
+  /** One per route and destination, soonest first, each with its next two vehicles. */
+  groups: {
+    /** Null for trains. */
+    system: BusSystem | null;
+    route: string;
+    /** Null for buses. */
+    lineId: string | null;
+    headsign: string;
+    /** `live` is based on the vehicle's GPS, the rest on the timetable. */
+    arrivals: { time: number; live: boolean }[];
+  }[];
+}
+
 export interface NetworkResponse {
   tracks: { lineId: string; color: string; coordinates: [number, number][] }[];
-  stations: { name: string; lineIds: string[]; lat: number; lon: number }[];
+  stations: { id: string; name: string; lineIds: string[]; lat: number; lon: number }[];
 }
 
 export interface Closure {

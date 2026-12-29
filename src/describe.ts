@@ -1,3 +1,4 @@
+import { formatPacificTime, pacificOffsetSeconds } from '../shared/time.ts';
 import type { Bus, Train, TripStop } from '../shared/types.ts';
 
 /** Beyond this, the bus is more likely logged on to the wrong trip than really that far off. */
@@ -19,6 +20,17 @@ export function ageText(seconds: number): string {
 export function untilText(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   return minutes < 1 ? 'now' : `in ${minutes} min`;
+}
+
+/** Minutes for the coming hour, then the clock, with the day if it isn't today. */
+export function arrivalText(time: number, now: number): string {
+  const minutes = Math.round((time - now) / 60);
+  if (minutes < 1) return 'Now';
+  if (minutes < 60) return `${minutes} min`;
+  const day = time - now > 18 * 3600
+    ? `${new Date((time + pacificOffsetSeconds(time)) * 1000).toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' })} `
+    : '';
+  return day + formatPacificTime(time);
 }
 
 /** Adds a bus's current delay to its timetable; trains are only known by timetable. */

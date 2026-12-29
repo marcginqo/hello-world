@@ -15,6 +15,8 @@ A React map of buses, SkyTrain and West Coast Express across Metro Vancouver and
 
 No public live feed for the trains was found, so they are placed along the track by the timetable. Delays and disruptions don't show.
 
+Tap a stop on a selected route, or any train station, for the next two arrivals of each route. Tracked buses count in their current delay; other times come from the timetable.
+
 Buses report their position every so often. Between reports they move along their route at timetable pace, and each new report corrects them. A bus stops moving four minutes after its last report, and one that is off its route stays where it reported.
 
 The map opens as a 3D city. **Light**, at the top of the list, sets it to day, night, or to follow the sun in Vancouver (the default). Zoomed in, buses and trains are 3D models; further out they become glowing capsules, then dots (hollow rings are timetable estimates). The switch at the top of the list changes this to flat pictures or plain dots.

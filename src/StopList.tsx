@@ -8,9 +8,10 @@ interface Props {
   next: number;
   delay: number;
   color: string;
+  onStop?: (stop: TripStop) => void;
 }
 
-export function StopList({ stops, next, delay, color }: Props) {
+export function StopList({ stops, next, delay, color, onStop }: Props) {
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     // Keep the next stop in sight, with the one before it for context.
@@ -21,7 +22,7 @@ export function StopList({ stops, next, delay, color }: Props) {
     <ol className="stops" ref={list} tabIndex={0} aria-label="Stops" style={{ '--route': color } as React.CSSProperties}>
       {stops.map((stop, i) => (
         <li key={i} className={i === next ? 'next' : i < next ? 'past' : undefined} aria-current={i === next ? 'step' : undefined}>
-          <span>{stop.name}</span>
+          {onStop ? <button type="button" onClick={() => onStop(stop)}>{stop.name}</button> : <span>{stop.name}</span>}
           <time>{formatPacificTime(stop.time + delay)}</time>
         </li>
       ))}

@@ -11,6 +11,7 @@ import type { FlyControls as Controls } from './fly.ts';
 import { FlyControls, type FlyStatus } from './FlyControls.tsx';
 import { type MapItem, MapView, type VehicleRef } from './MapView.tsx';
 import { RideCard } from './RideCard.tsx';
+import { StopCard } from './StopCard.tsx';
 import { skyUrl } from './sky.ts';
 import { BUS_KINDS, type BusKind, busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
 import { type Light, nextChange, useTheme } from './theme.ts';
@@ -124,6 +125,7 @@ export function App() {
   const lineOf = (vehicle: Bus | Train) =>
     'lineId' in vehicle ? lines.find((l) => l.id === vehicle.lineId) : undefined;
   const closure = ride || item?.kind !== 'closure' ? undefined : closures.find((c) => c.id === item.id);
+  const stop = !ride && item?.kind === 'stop' ? item : null;
   const weatherPlace = ride || item?.kind !== 'weather' ? undefined : weather.find((w) => w.id === item.id);
   const weatherHere = nearest(weather, center);
   const rideVehicle = findVehicle(ride);
@@ -168,6 +170,7 @@ export function App() {
         }}
         closures={closures}
         weather={weather}
+        stop={stop}
         onCenter={setCenter}
         onSelectItem={(tapped) => {
           setItem(tapped);
@@ -189,16 +192,17 @@ export function App() {
         />
       )}
       {flying && <FlyControls controls={flyControls} status={flyStatus} onLeave={() => setFlying(false)} />}
-      {selected && selectedVehicle && !ride && (
+      {stop && <StopCard key={stop.id} id={stop.id} lines={lines} theme={theme} onClose={() => setItem(null)} />}
+      {selected && selectedVehicle && !ride && !stop && (
         <VehicleCard
           key={selected.id} vehicle={selectedVehicle} line={lineOf(selectedVehicle)} trip={trip} theme={theme}
-          onRide={() => startRide(selected)} onClose={() => setSelected(null)}
+          onRide={() => startRide(selected)} onStop={({ id, lon, lat }) => setItem({ kind: 'stop', id, lon, lat, zoomIn: true })} onClose={() => setSelected(null)}
           onRoute={flying ? undefined : () => setRouteRequest((n) => n + 1)}
         />
       )}
       {closure && !selectedVehicle && <ClosureCard closure={closure} onClose={() => setItem(null)} />}
       {weatherPlace && !selectedVehicle && <WeatherCard place={weatherPlace} onClose={() => setItem(null)} />}
-      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
+      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && !stop && (
         <div className="actions">
           <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
             Ride along

@@ -27,10 +27,9 @@ export interface VehicleRef {
   id: string;
 }
 
-export interface MapItem {
-  kind: 'closure' | 'weather';
-  id: string;
-}
+export type MapItem =
+  | { kind: 'closure' | 'weather'; id: string }
+  | { kind: 'stop'; id: string; lon: number; lat: number; zoomIn?: boolean };
 
 interface Props {
   buses: Bus[];
@@ -46,6 +45,8 @@ interface Props {
   onSelect: (vehicle: VehicleRef | null) => void;
   closures: Closure[];
   weather: WeatherPlace[];
+  /** The stop to ring on the map. */
+  stop: { lon: number; lat: number; zoomIn?: boolean } | null;
   /** What was tapped besides vehicles, or null when the tap hit nothing. */
   onSelectItem: (item: MapItem | null) => void;
   /** The middle of the map, after the user moved it. */
@@ -132,7 +133,7 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, weather, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, weather, stop, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -256,10 +257,10 @@ export function MapView(props: Props) {
     });
 
     /** The vehicle nearest to a point on screen, within easy tapping distance. */
-    const vehicleAt = (x: number, y: number, reach: number): VehicleRef | null => {
+    const vehicleAt = (x: number, y: number, reach: number) => {
       const now = performance.now();
       const bounds = instance.getBounds();
-      let best: VehicleRef | null = null;
+      let best = null as VehicleRef | null;
       let bestDistance = reach;
       const check = (kind: VehicleRef['kind'], placed: Placed<Bus | Train>[]) => {
         for (const p of placed) {
@@ -274,12 +275,35 @@ export function MapView(props: Props) {
       };
       check('train', trainFleet.current.at(now));
       check('bus', busFleet.current.at(now));
+      return { vehicle: best, distance: bestDistance };
+    };
+    /** The nearest stop or station to tap, unless a vehicle is nearer still. */
+    const stopAt = (x: number, y: number, reach: number, within: number): MapItem | null => {
+      if (!instance.getLayer('route-stops')) return null;
+      let best: MapItem | null = null;
+      let bestDistance = within;
+      const box: [[number, number], [number, number]] = [[x - reach, y - reach], [x + reach, y + reach]];
+      for (const { geometry, properties } of instance.queryRenderedFeatures(box, { layers: ['route-stops', 'stations'] })) {
+        if (geometry.type !== 'Point') continue;
+        const [lon, lat] = geometry.coordinates as [number, number];
+        const at = instance.project([lon, lat]);
+        const distance = Math.hypot(at.x - x, at.y - y);
+        if (distance >= bestDistance) continue;
+        bestDistance = distance;
+        best = { kind: 'stop', id: String(properties.id), lon, lat };
+      }
       return best;
     };
     instance.on('click', (e) => {
       if (live.current.ride) return;
       const { x, y } = e.point;
-      const vehicle = vehicleAt(x, y, 24);
+      const { vehicle, distance } = vehicleAt(x, y, 24);
+      const stop = stopAt(x, y, 16, distance);
+      if (stop) {
+        // The vehicle stays selected, so its route and other stops stay in view.
+        live.current.onSelectItem(stop);
+        return;
+      }
       const item = !vehicle && instance.getLayer('weather')
         ? instance.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], {
             layers: ['weather', 'closure-signs', 'closures', 'closure-areas'],
@@ -291,7 +315,8 @@ export function MapView(props: Props) {
         : null);
     });
     instance.on('mousemove', (e) => {
-      const over = !live.current.ride && vehicleAt(e.point.x, e.point.y, 14);
+      const { x, y } = e.point;
+      const over = !live.current.ride && (vehicleAt(x, y, 14).vehicle || stopAt(x, y, 8, 14));
       instance.getCanvas().style.cursor = over ? 'pointer' : '';
     });
 
@@ -333,7 +358,7 @@ export function MapView(props: Props) {
     map.getSource<GeoJSONSource>('stations')?.setData(
       points(
         network.stations.filter((s) => s.lineIds.some(visible)),
-        ({ name, lon, lat }) => ({ lon, lat, properties: { name } }),
+        ({ id, name, lon, lat }) => ({ lon, lat, properties: { id, name } }),
       ),
     );
   }, [map, network, hiddenLines, theme]);
@@ -703,13 +728,32 @@ export function MapView(props: Props) {
   useEffect(() => {
     if (!map || !trip || !routeColor) return;
     const source = map.getSource<GeoJSONSource>('route-stops');
-    source?.setData(points(trip.stops.map((stop, i) => ({ ...stop, i })), ({ i, name, lon, lat }) => ({
-      lon, lat, properties: { name, color: routeColor, next: i === next, past: i < next },
+    source?.setData(points(trip.stops.map((stop, i) => ({ ...stop, i })), ({ i, id, name, lon, lat }) => ({
+      lon, lat, properties: { id, name, color: routeColor, next: i === next, past: i < next },
     })));
     return () => {
       if (map.style) source?.setData(EMPTY);
     };
   }, [map, trip, routeColor, next]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.getSource<GeoJSONSource>('chosen-stop')?.setData(points(stop ? [stop] : [], ({ lon, lat }) => ({ lon, lat, properties: {} })));
+    if (!stop || live.current.flying) return;
+    const { x, y } = map.project([stop.lon, stop.lat]);
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    const visible = x > (width > 720 ? 330 : 20) && x < width - 20 && y > 130 && y < height - 380;
+    if (stop.zoomIn) {
+      map.easeTo({
+        center: [stop.lon, stop.lat], zoom: Math.max(map.getZoom(), 17), duration: reducedMotion() ? 0 : 1000,
+        offset: [width > 720 ? 155 : 0, (130 + height - 380) / 2 - height / 2],
+      });
+      return;
+    }
+    if (visible) return;
+    // Out of sight or under the card: bring it to the middle of what is left.
+    map.panBy([x - (width > 720 ? width / 2 + 155 : width / 2), y - (130 + height - 380) / 2], { duration: reducedMotion() ? 0 : 500 });
+  }, [map, stop]);
 
   // Ring the selected vehicle right away, and move it out from under the card.
   useEffect(() => {

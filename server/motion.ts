@@ -90,6 +90,32 @@ export function project(shape: Shape, lon: number, lat: number, from: number, to
   return best;
 }
 
+const KERB_METRES = 6;
+
+/**
+ * Where to draw a bus stop: at the right-hand kerb, as buses here drive on the
+ * right. TransLink's stops nearly all are there already, but BC Transit's lie
+ * on the route line itself.
+ */
+export function atKerb(shape: Shape, stop: { lon: number; lat: number }, distance: number): { lon: number; lat: number } {
+  const { lons, lats, distances } = shape;
+  if (distances.length < 2) return stop;
+  const near = distances.at(-1)! / 50;
+  const spot = project(shape, stop.lon, stop.lat, distance - near, distance + near);
+  const i = Math.min(lastAtOrBefore(distances, spot.distance), distances.length - 2);
+  const k = Math.cos((stop.lat * Math.PI) / 180);
+  const dx = (lons[i + 1]! - lons[i]!) * k;
+  const dy = lats[i + 1]! - lats[i]!;
+  const length = Math.hypot(dx, dy);
+  if (!length) return stop;
+  // Metres to the right of the route; negative is left.
+  const right = (((stop.lon - lons[i]!) * k * dy - (stop.lat - lats[i]!) * dx) / length) * 111_320;
+  // Far off the line, it is a corner or a bay, and the feed knows better.
+  if (right > 4 || right < -8 || spot.metresOff > 8) return stop;
+  const shift = (KERB_METRES - right) / 111_320 / length;
+  return { lon: stop.lon + (dy * shift) / k, lat: stop.lat - dx * shift };
+}
+
 /**
  * The route a vehicle follows between two schedule times, as a flat list of
  * [seconds from the start, lon, lat, …] that the browser plays back.

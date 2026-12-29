@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Bus, LineStatus, Train, TripResponse } from '../shared/types.ts';
+import type { Bus, LineStatus, Train, TripResponse, TripStop } from '../shared/types.ts';
 import { ageText, busTitle, delayOf, delayText, nextStopIndex, untilText } from './describe.ts';
 import { StopList } from './StopList.tsx';
 import { busColor, busKind, lineColor, SYSTEM_NAMES, textOn } from './systems.ts';
@@ -11,6 +11,7 @@ interface Props {
   trip: TripResponse | null;
   theme: Theme;
   onRide: () => void;
+  onStop: (stop: TripStop) => void;
   /** Missing while flying, when the pilot has the camera. */
   onRoute?: () => void;
   onClose: () => void;
@@ -51,7 +52,7 @@ export const vehicleColor = (vehicle: Bus | Train, line: LineStatus | undefined,
   'system' in vehicle ? busColor(busKind(vehicle), theme) : lineColor(line?.color, theme);
 
 /** Everything about the vehicle that was tapped. */
-export function VehicleCard({ vehicle, line, trip, theme, onRide, onRoute, onClose }: Props) {
+export function VehicleCard({ vehicle, line, trip, theme, onRide, onStop, onRoute, onClose }: Props) {
   const [open, setOpen] = useState(false);
   const bus = 'system' in vehicle ? vehicle : null;
   const late = bus && delayText(bus.delay);
@@ -76,7 +77,7 @@ export function VehicleCard({ vehicle, line, trip, theme, onRide, onRoute, onClo
       )}
       {open && trip && (
         <>
-          <StopList stops={trip.stops} next={nextStopIndex(trip.stops, vehicle, now)} delay={delayOf(vehicle)} color={color} />
+          <StopList stops={trip.stops} next={nextStopIndex(trip.stops, vehicle, now)} delay={delayOf(vehicle)} color={color} onStop={onStop} />
           <p className="small">{bus && bus.delay !== null ? 'Expected times, if the current delay stays the same.' : 'Times from the timetable.'}</p>
         </>
       )}
