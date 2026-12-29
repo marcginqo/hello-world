@@ -17,6 +17,8 @@ No public live feed for the trains was found, so they are placed along the track
 
 Tap a stop on a selected route, or any train station, for the next two arrivals of each route. Tracked buses count in their current delay; other times come from the timetable.
 
+**Rain radar** shows Environment Canada's radar pictures of the past hour, one every 6 minutes. The server fetches each picture once, only while someone has the radar open.
+
 **Near me** lists the closest stops, skipping those that offer nothing a closer one doesn't. The browser sends the server a position rounded to about 100 metres and sorts the stops itself. Favourite stops are kept in the browser.
 
 Buses report their position every so often. Between reports they move along their route at timetable pace, and each new report corrects them. A bus stops moving four minutes after its last report, and one that is off its route stays where it reported.

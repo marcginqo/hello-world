@@ -156,6 +156,13 @@ export interface ClosuresResponse {
   closures: Closure[];
 }
 
+export interface RadarResponse {
+  /** Epoch seconds of each picture, oldest first; /api/radar/<time>.png has it. Empty if there are none. */
+  times: number[];
+  /** West, south, east, north. */
+  bounds: [number, number, number, number];
+}
+
 export interface AlertRoute {
   /** Short bus route name; empty for trains. */
   route: string;

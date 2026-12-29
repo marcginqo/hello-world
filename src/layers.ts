@@ -1,5 +1,5 @@
 import type { FeatureCollection } from 'geojson';
-import type { CustomLayerInterface, ExpressionSpecification, Map as MapLibre, SymbolLayerSpecification } from 'maplibre-gl';
+import type { CustomLayerInterface, ExpressionSpecification, ImageSource, Map as MapLibre, SymbolLayerSpecification } from 'maplibre-gl';
 import { BUILDINGS } from './mapStyle.ts';
 import type { Theme } from './theme.ts';
 import { BUS_SIZE, LARGE_FROM_ZOOM, type MarkerStyle, PICTURES_FROM_ZOOM, TRAIN_SIZE } from './vehicles.ts';
@@ -108,6 +108,24 @@ export function addColorImages(map: MapLibre, color: string) {
     }
     map.addImage(`${name}-${color}`, ctx.getImageData(0, 0, w, 60), { pixelRatio: 2 });
   }
+}
+
+type RadarPicture = { url: string; bounds: [number, number, number, number] };
+
+/** Lays a radar picture over the land, beneath tracks, streets' signs and vehicles. */
+export function showRadar(map: MapLibre, { url, bounds: [west, south, east, north] }: RadarPicture) {
+  const source = map.getSource<ImageSource>('radar');
+  if (source) {
+    source.updateImage({ url });
+    return;
+  }
+  map.addSource('radar', { type: 'image', url, coordinates: [[west, north], [east, north], [east, south], [west, south]] });
+  map.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': 0.7, 'raster-fade-duration': 0 } }, 'tracks');
+}
+
+export function hideRadar(map: MapLibre) {
+  if (map.getLayer('radar')) map.removeLayer('radar');
+  if (map.getSource('radar')) map.removeSource('radar');
 }
 
 /** Colours of our own layers that differ by day and night. */

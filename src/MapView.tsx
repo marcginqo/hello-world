@@ -8,12 +8,13 @@ import { area as areaOf, type AreaId } from './areas.ts';
 import { type CameraMode, type CameraState, currentCamera, mix, offset, rideCamera, turn } from './camera.ts';
 import { fly, type Flight, type FlyControls, look, takeOff } from './fly.ts';
 import type { FlyStatus } from './FlyControls.tsx';
-import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, recolorLayers, showMarkers } from './layers.ts';
+import { addColorImages, addLayers, EMPTY, MODELS_FROM_ZOOM, hideRadar, recolorLayers, showMarkers, showRadar } from './layers.ts';
 import { BUILDINGS, mapStyle, recolor } from './mapStyle.ts';
 import { COUPLING, LENGTHS, type ModelKind } from './models.ts';
 import { nextStopIndex } from './describe.ts';
 import { addSkyImages } from './sky.ts';
 import { BUS_KINDS, type BusKind, busColor, busKind, lineColor, textOn } from './systems.ts';
+import type { Radar } from './useRadar.ts';
 import type { Theme } from './theme.ts';
 import { type Car, VehicleLayer } from './VehicleLayer.ts';
 import {
@@ -45,6 +46,10 @@ interface Props {
   onSelect: (vehicle: VehicleRef | null) => void;
   closures: Closure[];
   weather: WeatherPlace[];
+  /** The rain to lay over the map. */
+  radar: Radar['picture'];
+  /** Whether the user is looking at the rain, which takes an overview. */
+  radarOpen: boolean;
   /** The stop to ring on the map. */
   stop: { lon: number; lat: number; zoomIn?: boolean } | null;
   /** Stops in the list on screen, and where the user is. */
@@ -77,6 +82,9 @@ const TRAIN_CARS: Record<LineStatus['kind'], ModelKind[]> = {
 };
 const PLACES = new Set(['city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood']);
 const SERVICE_AREA = new LngLatBounds([-123.6, 48.9], [-121.2, 49.6]);
+const AREA_CENTER: [number, number] = [-122.7, 49.2];
+/** Close enough to find your own neighbourhood, far enough to see showers coming. */
+const RADAR_ZOOM = 9;
 const THEMES: Theme[] = ['day', 'night'];
 const TILT = 55;
 const FREE_MAX_PITCH = 70;
@@ -137,7 +145,7 @@ function goTo(map: MapLibre, id: AreaId, markers: MarkerStyle) {
 }
 
 export function MapView(props: Props) {
-  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, weather, stop, listed, position, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
+  const { buses, trains, lines, hiddenLines, network, area, markers, theme, closures, weather, radar, radarOpen, stop, listed, position, selected, trip, routeRequest, ride, camera, flying, rideRequest } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const [failed, setFailed] = useState(false);
@@ -603,6 +611,25 @@ export function MapView(props: Props) {
     const present = new Set([...buses, ...trains].map((v) => v.id));
     for (const id of headings.current.keys()) if (!present.has(id)) headings.current.delete(id);
   }, [buses, trains]);
+
+  const radarUrl = radar?.url ?? null;
+  useEffect(() => {
+    const picture = live.current.radar;
+    if (!map || !picture) return;
+    showRadar(map, picture);
+  }, [map, radarUrl]);
+  useEffect(() => {
+    if (!map || !radarOpen) return;
+    const { lng, lat } = map.getCenter();
+    map.easeTo({
+      // A place outside the region has no rain to show.
+      center: SERVICE_AREA.contains([lng, lat]) ? [lng, lat] : AREA_CENTER, zoom: Math.min(map.getZoom(), RADAR_ZOOM), pitch: 0, bearing: 0,
+      duration: reducedMotion() ? 0 : 1500,
+    });
+    return () => {
+      if (map.style) hideRadar(map);
+    };
+  }, [map, radarOpen]);
 
   const firstArea = useRef(area);
   useEffect(() => {

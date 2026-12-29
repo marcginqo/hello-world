@@ -13,6 +13,7 @@ import { ClosureCard } from './ClosureCard.tsx';
 import type { FlyControls as Controls } from './fly.ts';
 import { FlyControls, type FlyStatus } from './FlyControls.tsx';
 import { type MapItem, MapView, type VehicleRef } from './MapView.tsx';
+import { RadarCard } from './RadarCard.tsx';
 import { RideCard } from './RideCard.tsx';
 import { StopCard } from './StopCard.tsx';
 import { StopsCard } from './StopsCard.tsx';
@@ -25,6 +26,7 @@ import { type Light, nextChange, useTheme } from './theme.ts';
 import { VehicleCard } from './VehicleCard.tsx';
 import { WeatherButton, WeatherCard } from './WeatherCard.tsx';
 import { usePolling } from './usePolling.ts';
+import { useRadar } from './useRadar.ts';
 import { useSaved } from './useSaved.ts';
 import { useTrip } from './useTrip.ts';
 import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './vehicles.ts';
@@ -87,6 +89,8 @@ export function App() {
   const { data: alertData } = usePolling<AlertsResponse>('/api/alerts', 120);
   const alerts = alertData?.alerts ?? [];
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [radarOpen, setRadarOpen] = useState(false);
+  const radar = useRadar(radarOpen);
   const network = useNetwork(trainData?.ready ?? false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [area, setArea] = useState<{ id: AreaId }>({ id: 'vancouver' });
@@ -149,6 +153,7 @@ export function App() {
     setRide(vehicle);
     setListKind(null);
     setAlertsOpen(false);
+    setRadarOpen(false);
     setSelected(null);
     setFlying(false);
   };
@@ -174,6 +179,16 @@ export function App() {
 
   const showAlerts = alertsOpen && alertData && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace;
 
+  const showRadar = radarOpen && !showAlerts && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace;
+  const openRadar = () => {
+    setRadarOpen(true);
+    setAlertsOpen(false);
+    setListKind(null);
+    setSelected(null);
+    setItem(null);
+    if (window.innerWidth <= 720) setOpen(false);
+  };
+
   const count = (system: BusSystem) => busData?.buses.filter((b) => b.system === system).length ?? 0;
 
   return (
@@ -188,6 +203,8 @@ export function App() {
         }}
         closures={closures}
         weather={weather}
+        radar={radar.picture}
+        radarOpen={radarOpen}
         stop={stop}
         listed={list.stops}
         position={list.position}
@@ -215,7 +232,8 @@ export function App() {
       {stop && <StopCard key={stop.id} id={stop.id} lines={lines} theme={theme} alerts={alerts} onClose={() => setItem(null)}
         favourite={favourites.some((f) => f.id === stop.id)} onFavourite={toggleFavourite} />}
       {showAlerts && <AlertsCard data={alertData} lines={lines} theme={theme} onClose={() => setAlertsOpen(false)} />}
-      {listKind && !showAlerts && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
+      {showRadar && <RadarCard radar={radar} onClose={() => setRadarOpen(false)} />}
+      {listKind && !showAlerts && !showRadar && !stop && !ride && !flying && !selectedVehicle && !closure && !weatherPlace && (
         <StopsCard
           kind={listKind} list={list} favourites={favourites} lines={lines} theme={theme} alerts={alerts}
           onStop={({ id, lon, lat }) => setItem({ kind: 'stop', id, lon, lat, zoomIn: true })}
@@ -230,8 +248,8 @@ export function App() {
         />
       )}
       {closure && !selectedVehicle && <ClosureCard closure={closure} onClose={() => setItem(null)} />}
-      {weatherPlace && !selectedVehicle && <WeatherCard place={weatherPlace} onClose={() => setItem(null)} />}
-      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && !stop && !listKind && !showAlerts && (
+      {weatherPlace && !selectedVehicle && <WeatherCard place={weatherPlace} onRadar={openRadar} onClose={() => setItem(null)} />}
+      {!ride && !flying && !selectedVehicle && !closure && !weatherPlace && !stop && !listKind && !showAlerts && !showRadar && (
         <div className="actions">
           <button type="button" className="primary ride-button" onClick={() => setRideRequest((n) => n + 1)}>
             Ride along
@@ -243,6 +261,7 @@ export function App() {
               setSelected(null);
               setItem(null);
               setAlertsOpen(false);
+              setRadarOpen(false);
               setFlying(true);
             }}
           >
@@ -385,6 +404,13 @@ export function App() {
                   <span className="name">Weather</span>
                 </label>
                 {weatherData && !weatherData.ok && <p className="note warn">Environment Canada is not responding. Retrying.</p>}
+              </li>
+              <li>
+                <label>
+                  <input type="checkbox" checked={radarOpen} onChange={() => (radarOpen ? setRadarOpen(false) : openRadar())} />
+                  <img className="sky" src={skyUrl('rain')} alt="" />
+                  <span className="name">Rain radar</span>
+                </label>
               </li>
               <li>
                 <label>

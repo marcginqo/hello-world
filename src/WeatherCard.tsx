@@ -20,7 +20,7 @@ export function WeatherButton({ place, onOpen }: { place: WeatherPlace; onOpen: 
   );
 }
 
-export function WeatherCard({ place, onClose }: { place: WeatherPlace; onClose: () => void }) {
+export function WeatherCard({ place, onRadar, onClose }: { place: WeatherPlace; onRadar: () => void; onClose: () => void }) {
   return (
     <section className="vehicle-card" aria-label="Weather">
       <header>
@@ -48,6 +48,7 @@ export function WeatherCard({ place, onClose }: { place: WeatherPlace; onClose: 
           </li>
         ))}
       </ol>
+      <div className="buttons"><button type="button" onClick={onRadar}>Rain radar</button></div>
       <p className="small">
         {place.measured
           ? `Measured at ${place.measured.station}, ${formatPacificTime(place.measured.time)}`

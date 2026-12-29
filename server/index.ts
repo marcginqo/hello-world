@@ -7,6 +7,7 @@ import { cancelledTrips, currentAlerts, decodeAlerts } from './alerts.ts';
 import { busStop } from './arrivals.ts';
 import { type PlacedStop, servedStops, stopsNear } from './near.ts';
 import { readClosures } from './closures.ts';
+import { radarPicture, readRadar } from './radar.ts';
 import { readWeather } from './weather.ts';
 import { config } from './config.ts';
 import { DailyQuota } from './quota.ts';
@@ -181,6 +182,16 @@ app.get('/api/alerts', async (_req, res) => {
     alerts: [...(ours || []), ...(theirs || [])],
   };
   res.set('Cache-Control', 'no-store').json(body);
+});
+
+app.get('/api/radar', async (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(await readRadar(epoch()));
+});
+
+app.get('/api/radar/:time.png', async (req, res) => {
+  const picture = await radarPicture(Number(req.params.time), epoch());
+  if (picture) res.set('Cache-Control', 'public, max-age=7200, immutable').type('png').send(picture);
+  else res.status(404).set('Cache-Control', 'no-store').json({ message: 'No such picture' });
 });
 
 app.get('/api/closures', async (_req, res) => {
