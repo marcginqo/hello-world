@@ -126,9 +126,6 @@ export function recolorLayers(map: MapLibre, theme: Theme) {
   map.setPaintProperty('buses', 'circle-stroke-color', base);
   map.setPaintProperty('trains', 'circle-color', base);
   map.setPaintProperty('bus-picture-routes', 'text-halo-color', base);
-  // On a bus's own colour: dark text on the bright night colours, white by day.
-  map.setPaintProperty('bus-routes', 'text-color', base);
-  map.setPaintProperty('bus-chips', 'text-color', base);
 }
 
 export function addLayers(map: MapLibre, models: CustomLayerInterface) {
@@ -245,6 +242,7 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'text-field': ['get', 'route'], 'text-font': FONT, 'text-size': 10,
       'text-allow-overlap': true, 'text-ignore-placement': true,
     },
+    paint: { 'text-color': ['get', 'ink'] },
   });
   // Hollow rings mark trains as estimates; solid dots are GPS reports.
   map.addLayer({
@@ -285,6 +283,7 @@ export function addLayers(map: MapLibre, models: CustomLayerInterface) {
       'icon-image': ['concat', 'plate-', ['get', 'color']], 'icon-text-fit': 'both',
       'icon-rotation-alignment': 'viewport',
     }),
+    paint: { 'text-color': ['get', 'ink'] },
     minzoom: 13,
     filter: ['all', ['!=', ['get', 'route'], ''], ['!', ['get', 'riding']]],
   });

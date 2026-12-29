@@ -1,6 +1,6 @@
 import type { Map as MapLibre } from 'maplibre-gl';
-import type { BusSystem, LineStatus } from '../shared/types.ts';
-import { busColor, lineColor } from './systems.ts';
+import type { LineStatus } from '../shared/types.ts';
+import { type BusKind, busColor, lineColor } from './systems.ts';
 import type { Theme } from './theme.ts';
 
 export type MarkerStyle = '3d' | 'pictures' | 'dots';
@@ -62,11 +62,11 @@ const commuterPicture = (color: string) =>
     [158, 168, 178].map((x) => `<path d="M${x} 15V26" stroke="#fff" stroke-width="3"/>`).join('') +
     wheels([15, 57, 87, 129, 163, 178, 211], 45, 6));
 
-export const busImage = (system: BusSystem, theme: Theme) => `vehicle-${system}-${theme}`;
+export const busImage = (kind: BusKind, theme: Theme) => `vehicle-${kind}-${theme}`;
 export const trainImage = (lineId: string, theme: Theme) => `vehicle-line-${lineId}-${theme}`;
 
-export function busPictureOf(system: BusSystem, theme: Theme): Picture {
-  return busPicture(busColor(system, theme));
+export function busPictureOf(kind: BusKind, theme: Theme): Picture {
+  return busPicture(busColor(kind, theme));
 }
 
 export function trainPictureOf(line: LineStatus, theme: Theme): Picture {

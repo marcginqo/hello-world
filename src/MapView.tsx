@@ -13,7 +13,7 @@ import { BUILDINGS, mapStyle, recolor } from './mapStyle.ts';
 import { COUPLING, LENGTHS, type ModelKind } from './models.ts';
 import { nextStopIndex } from './describe.ts';
 import { addSkyImages } from './sky.ts';
-import { busColor, lineColor } from './systems.ts';
+import { BUS_KINDS, type BusKind, busColor, busKind, lineColor, textOn } from './systems.ts';
 import type { Theme } from './theme.ts';
 import { type Car, VehicleLayer } from './VehicleLayer.ts';
 import {
@@ -174,7 +174,7 @@ export function MapView(props: Props) {
     if ('lineId' in item && !line) return [];
     const kinds: ModelKind[] = line ? TRAIN_CARS[line.kind] : ['bus'];
     const { theme } = live.current;
-    const color = line ? lineColor(line.color, theme) : busColor((item as Bus).system, theme);
+    const color = line ? lineColor(line.color, theme) : busColor(busKind(item as Bus), theme);
     let front = 0;
     // Each car rests on two points near its ends, so trains bend around curves.
     const rests = kinds.flatMap((kind) => {
@@ -415,8 +415,10 @@ export function MapView(props: Props) {
       map.getSource<GeoJSONSource>('buses')?.setData(
         points(busFleet.current.at(now).filter(inView), (p) => {
           const bearing = p.heading ?? p.item.bearing;
-          return feature(p, busImage(p.item.system, theme), busColor(p.item.system, theme), {
-            route: p.item.route, ...(bearing === null ? {} : { bearing }),
+          const kind = busKind(p.item);
+          const color = busColor(kind, theme);
+          return feature(p, busImage(kind, theme), color, {
+            route: p.item.route, ink: textOn(color), ...(bearing === null ? {} : { bearing }),
           });
         }),
       );
@@ -527,10 +529,10 @@ export function MapView(props: Props) {
 
   useEffect(() => {
     if (!map) return;
-    for (const system of ['translink', 'bctransit'] as const) {
+    for (const kind of Object.keys(BUS_KINDS) as BusKind[]) {
       for (const theme of THEMES) {
-        addColorImages(map, busColor(system, theme));
-        void addPicture(map, busImage(system, theme), busPictureOf(system, theme));
+        addColorImages(map, busColor(kind, theme));
+        void addPicture(map, busImage(kind, theme), busPictureOf(kind, theme));
       }
     }
   }, [map]);
@@ -682,7 +684,7 @@ export function MapView(props: Props) {
   const focus = ride ?? selected;
   const focused = focus && (focus.kind === 'bus' ? buses : trains).find((v) => v.id === focus.id);
   const routeColor = !focused ? null
-    : 'system' in focused ? busColor(focused.system, theme)
+    : 'system' in focused ? busColor(busKind(focused), theme)
     : lineColor(lines.find((l) => l.id === focused.lineId)?.color, theme);
   useEffect(() => {
     if (!map || !trip || !routeColor) return;

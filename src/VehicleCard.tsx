@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Bus, LineStatus, Train, TripResponse } from '../shared/types.ts';
 import { ageText, busTitle, delayOf, delayText, nextStopIndex, untilText } from './describe.ts';
 import { StopList } from './StopList.tsx';
-import { busColor, lineColor, SYSTEM_NAMES, textOn } from './systems.ts';
+import { busColor, busKind, lineColor, SYSTEM_NAMES, textOn } from './systems.ts';
 import type { Theme } from './theme.ts';
 
 interface Props {
@@ -48,7 +48,7 @@ export function NextStop({ vehicle, trip }: Pick<Props, 'vehicle' | 'trip'>) {
 }
 
 export const vehicleColor = (vehicle: Bus | Train, line: LineStatus | undefined, theme: Theme) =>
-  'system' in vehicle ? busColor(vehicle.system, theme) : lineColor(line?.color, theme);
+  'system' in vehicle ? busColor(busKind(vehicle), theme) : lineColor(line?.color, theme);
 
 /** Everything about the vehicle that was tapped. */
 export function VehicleCard({ vehicle, line, trip, theme, onRide, onRoute, onClose }: Props) {

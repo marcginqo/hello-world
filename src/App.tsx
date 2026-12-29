@@ -12,7 +12,7 @@ import { FlyControls, type FlyStatus } from './FlyControls.tsx';
 import { type MapItem, MapView, type VehicleRef } from './MapView.tsx';
 import { RideCard } from './RideCard.tsx';
 import { skyUrl } from './sky.ts';
-import { busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
+import { BUS_KINDS, type BusKind, busColor, lineColor, SYSTEM_AREAS, SYSTEM_NAMES } from './systems.ts';
 import { type Light, nextChange, useTheme } from './theme.ts';
 import { VehicleCard } from './VehicleCard.tsx';
 import { WeatherButton, WeatherCard } from './WeatherCard.tsx';
@@ -24,6 +24,8 @@ import { busPictureOf, pictureUrl, trainPictureOf, type MarkerStyle } from './ve
 const STYLES: Record<MarkerStyle, string> = { '3d': '3D', pictures: 'Pictures', dots: 'Dots' };
 
 const LIGHTS: Record<Light, string> = { auto: 'Follow sun', day: 'Day', night: 'Night' };
+
+const SWATCH: Record<BusSystem, BusKind> = { translink: 'regular', bctransit: 'fraser' };
 
 const SYSTEMS: BusSystem[] = ['translink', 'bctransit'];
 
@@ -270,14 +272,21 @@ export function App() {
                     <label>
                       <input type="checkbox" checked={!hidden.has(system)} onChange={() => toggle(system)} />
                       {markers === 'dots'
-                        ? <span className="dot" style={{ background: busColor(system, theme) }} />
-                        : <img className="picture" src={pictureUrl(busPictureOf(system, theme))} alt="" />}
+                        ? <span className="dot" style={{ background: busColor(SWATCH[system], theme) }} />
+                        : <img className="picture" src={pictureUrl(busPictureOf(SWATCH[system], theme))} alt="" />}
                       <span className="name">{SYSTEM_AREAS[system]}</span>
                       <span className="count">{count(system)}</span>
                     </label>
                     <p className={source && source.state !== 'ok' ? 'note warn' : 'note'}>
                       {SYSTEM_NAMES[system]}. {sourceNote(source)}
                     </p>
+                    {system === 'translink' && (
+                      <p className="note kinds">
+                        {(['regular', 'rapid', 'bline', 'night'] as const).map((kind) => (
+                          <span key={kind}><i style={{ background: busColor(kind, theme) }} />{BUS_KINDS[kind]}</span>
+                        ))}
+                      </p>
+                    )}
                   </li>
                 );
               })}

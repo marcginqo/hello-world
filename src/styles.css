@@ -81,6 +81,8 @@ main { position: relative; overflow: hidden; }
 .note { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
 li .note { margin-left: 48px; }
 .with-pictures li .note { margin-left: 82px; }
+.kinds { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.kinds i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 50%; }
 .note.warn { color: var(--warn); }
 .alert { margin: 0; padding: 8px 16px; font-size: 14px; background: var(--alert); color: var(--alert-text); }
 .search { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
