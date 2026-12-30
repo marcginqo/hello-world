@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import * as M from '../web/model.js';
 import { money, PRICES, CHARGES, belowShare } from '../web/money.js';
 import { find, parse } from '../web/search.js';
+import * as C from '../web/city.js';
 
 const load = (n) => JSON.parse(fs.readFileSync(new URL(`../web/data/${n}.json`, import.meta.url)));
 // A made-up block: rectangles in metres turned into lots
@@ -147,6 +148,21 @@ test('every lot address can be searched and leads to its own lot', () => {
     assert.equal(hit.label, l.address.replace(/(Av|St|Hy)$/, (t) => long[t]));
     assert.equal(world.lots[hit.lot].address, l.address);
   }
+});
+test('rule tests: stored results match the rules and today matches the site list', () => {
+  const data = load('rules'), base = C.result(world, data, C.TODAY), t = C.totals(world, base);
+  assert.equal(Object.keys(data.runs).length, 48);
+  assert.equal(t.alone + t.joined + t.stuck, t.open);
+  assert.equal(t.open, world.lots.filter(M.OPEN).length);
+  assert.deepEqual(new Set(base.groups.flatMap((g) => g.lots)), new Set(sites.flatMap((s) => s.lots)));
+  for (const r of [{ tall: 15, mid: 18, yard: 2, slim: 0 }, { tall: 30, mid: 9, yard: 4, slim: 1 }]) {
+    const res = C.result(world, data, r);
+    for (const g of res.groups.filter((_, i) => i % 90 === 0)) { const s = M.shape(world, g.lots, undefined, M.withRules(r)); assert.equal(s.top, s.storeys); assert.equal(M.count(world, g.lots, s).homes, g.homes); }
+  }
+  // More room between buildings never helps a lot stand alone
+  const alone = (r) => C.totals(world, C.result(world, data, { ...C.TODAY, ...r })).alone;
+  for (const [k, list] of Object.entries(data.options)) if (k !== 'slim') for (let i = 1; i < list.length; i++) assert.ok(alone({ [k]: list[i] }) <= alone({ [k]: list[i - 1] }), k);
+  assert.ok(alone({ slim: 1 }) >= alone({}));
 });
 test('finished buildings are told apart from approved projects', () => {
   const at = (q) => world.lots[find(streets, q).hits[0].lot];

@@ -90,6 +90,36 @@ aside, #tilt { position: absolute; background: var(--bg); border: 0; border-radi
 #edit[aria-pressed=true] { background: var(--mine); color: var(--on-mine) }
 .place { font: 700 14px "Schibsted Grotesk", sans-serif; color: var(--ink); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg); pointer-events: none }
 .maplibregl-ctrl-attrib { font-size: 13px }
+.view-city .for-site, body:not(.view-city) .for-city { display: none !important }
+#view { display: grid; grid-template-columns: 1fr 1fr; margin: 10px 0 12px; border: 2px solid var(--mine); border-radius: 4px; overflow: hidden }
+#view button { border: 0; background: none; font-weight: 700 }
+#view [aria-pressed=true] { background: var(--mine); color: var(--on-mine) }
+#view button:focus-visible { outline-offset: -5px }
+#rules, #outcome { margin-top: 18px; border-top: 1px solid var(--rule) }
+#rules .row { min-height: 44px; margin-top: 6px }
+#rules h3 { margin: 0 }
+#rules label:not(.check) { margin-top: 4px }
+#rules output { white-space: nowrap }
+#today { min-height: 36px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 4px; background: none; font-size: 14px; font-weight: 500 }
+#bar, .bar { display: flex; gap: 2px; height: 18px; margin: 12px 0 6px }
+.bar { height: 10px; margin: 4px 0 0 }
+#bar i, .bar i { border-radius: 2px }
+#outcome table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums }
+#outcome th { text-align: left; font-weight: 400; padding: 5px 0 }
+#outcome thead th { font-size: 14px; color: var(--soft) }
+#outcome td, #outcome thead th:not(:first-child) { text-align: right; padding-left: 10px }
+#outcome td { font-weight: 700 }
+#outcome td + td { font-weight: 500 }
+#outcome tr + tr, #outcome tbody { border-top: 1px solid var(--rule) }
+#split i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 2px }
+#stations { list-style: none; margin: 8px -8px 12px; padding: 0 }
+#stations button { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; padding: 8px; border: 0; border-top: 1px solid var(--rule); background: none; text-align: left; font-weight: 500 }
+#stations button:hover { background: var(--fill) }
+#stations [aria-pressed=true] { box-shadow: inset 4px 0 var(--mine); background: var(--fill) }
+#stations b { font-variant-numeric: tabular-nums }
+#stations .bar { grid-column: 1 / -1 }
+.wide { overflow-x: auto }
+#csv-city { width: 100%; margin-top: 10px; border: 1px solid var(--rule); border-radius: 4px; background: none; font-weight: 500 }
 @media (max-width: 860px) {
   html, body { height: auto }
   body { display: flex; flex-direction: column }

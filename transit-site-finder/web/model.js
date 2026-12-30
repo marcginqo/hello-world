@@ -10,6 +10,10 @@ export const RULES = {
 // Tower and slab shapes to try, in metres, none over the largest floor allowed
 const TALL = [[30, 30], [36, 25], [36, 22]];
 const MID = [[62, 22], [50, 22], [40, 22], [30, 22]];
+// Smaller floors to try as well when slimmer buildings are allowed
+const SLIM_TALL = [[25, 25], [28, 20]], SLIM_MID = [[24, 18], [18, 18]];
+// The same rules with other spacing or yards, to test a change
+export const withRules = ({ tall, mid, yard, slim }) => ({ ...RULES, yard, slim, tall: { ...RULES.tall, gap: tall }, mid: { ...RULES.mid, gap: mid } });
 export const LOW = 6, PODIUM = 4;
 export const DEFAULTS = { home: 65, cover: 50, large: 25 };
 const EFFICIENCY = 0.85; // share of floor area inside homes
@@ -121,7 +125,7 @@ function pack(ok, g, shapes, gap) {
 }
 
 // The shape rules: what buildings these lots can hold. `ids` are lot numbers.
-export function shape(world, ids, storeys = Math.min(...ids.map((i) => world.lots[i].storeys))) {
+export function shape(world, ids, storeys = Math.min(...ids.map((i) => world.lots[i].storeys)), rules = RULES) {
   const lots = ids.map((i) => world.lots[i]), site = ids.map((i) => world.shapes[i]);
   const area = lots.reduce((a, l) => a + l.area, 0);
   const turn = heading(site), c = Math.cos(-turn), s = Math.sin(-turn);
@@ -136,15 +140,15 @@ export function shape(world, ids, storeys = Math.min(...ids.map((i) => world.lot
   own.forEach((r) => paint(map, r, 1, g));
   closeSeams(map, g);
   const edge = distance((i) => map[i] !== 1, g), next = distance((i) => map[i] === 2, g), across = distance((i) => map[i] === 3, g);
-  const zone = (gap) => map.map((_, i) => (edge[i] >= RULES.yard - 0.01 && next[i] >= gap / 2 - 0.01 && across[i] >= (gap + RULES.lane) / 2 - 0.01 ? 1 : 0));
-  const yard = map.reduce((a, _, i) => a + (edge[i] >= RULES.yard - 0.01 ? 1 : 0), 0) * cell * cell;
+  const zone = (gap) => map.map((_, i) => (edge[i] >= rules.yard - 0.01 && next[i] >= gap / 2 - 0.01 && across[i] >= (gap + rules.lane) / 2 - 0.01 ? 1 : 0));
+  const yard = map.reduce((a, _, i) => a + (edge[i] >= rules.yard - 0.01 ? 1 : 0), 0) * cell * cell;
   const back = ([x, y]) => toLngLat([x * c + y * s, -x * s + y * c]);
   const outline = (p) => [[p.x, p.y], [p.x + p.a, p.y], [p.x + p.a, p.y + p.b], [p.x, p.y + p.b], [p.x, p.y]].map(([x, y]) => back([g.x + x * cell, g.y + y * cell]));
   const sizeOf = (p) => p.a * p.b * cell * cell;
 
   let kind = 'tall', blocks = [], base = PODIUM, top = storeys;
-  if (storeys > 12) blocks = pack(zone(RULES.tall.gap), g, TALL, RULES.tall.gap);
-  if (!blocks.length && storeys > LOW) { kind = 'mid'; base = LOW; top = Math.min(12, storeys); blocks = pack(zone(RULES.mid.gap), g, MID, RULES.mid.gap); }
+  if (storeys > 12) blocks = pack(zone(rules.tall.gap), g, rules.slim ? [...TALL, ...SLIM_TALL] : TALL, rules.tall.gap);
+  if (!blocks.length && storeys > LOW) { kind = 'mid'; base = LOW; top = Math.min(12, storeys); blocks = pack(zone(rules.mid.gap), g, rules.slim ? [...MID, ...SLIM_MID] : MID, rules.mid.gap); }
   if (!blocks.length) { kind = 'low'; base = LOW; top = Math.min(LOW, storeys); }
   return { storeys, top, base, kind, area, yard, upper: blocks.reduce((a, p) => a + sizeOf(p), 0), blocks: blocks.map(outline) };
 }

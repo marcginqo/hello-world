@@ -18,6 +18,7 @@ const PORT = 8097, shots = process.argv[2];
       page.on('console', (m) => m.type() === 'error' && !/fonts\.g|ERR_/.test(m.text() + m.location().url) && errors.push(m.text()));
       await page.goto(`http://localhost:${PORT}/`);
       await page.waitForSelector('body[data-ready]', { timeout: 60000 });
+      if (!options.city) { await page.click('[data-view=site]'); await page.waitForTimeout(300); }
       return page;
     };
     const shot = async (page, name) => { if (shots) { await page.waitForTimeout(1800); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
@@ -99,7 +100,38 @@ const PORT = 8097, shots = process.argv[2];
       assert.notEqual(await page.textContent('#pay'), pays);
       await shot(page, 'money');
     };
-    await Promise.all([list(), build(), phone(), search()]);
+    const city = async () => {
+      const page = await open({ viewport: { width: 1360, height: 850 }, city: true });
+      const read = async () => { await page.waitForTimeout(300); return page.locator('#split td:nth-child(2)').allTextContents(); };
+      const today = await read();
+      assert.match(await page.textContent('#headline'), /^\d+ of [\d,]+ available lots/);
+      assert.doesNotMatch(await page.locator('body').innerText(), /\$|assessed|profit|break-even/i); // no money in this view
+      await shot(page, 'city-view');
+      await page.locator('#gap-tall').fill('15');
+      await page.locator('#gap-mid').fill('9');
+      assert.notDeepEqual(await read(), today);
+      assert.ok(await page.isVisible('#versus'));
+      assert.match(await page.textContent('#moved'), /more alone.*fewer that cannot/);
+      await shot(page, 'city-rules');
+      await page.locator('#outcome').scrollIntoViewIfNeeded();
+      await page.locator('#stations').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await shot(page, 'city-stations');
+      await page.click('#today');
+      assert.deepEqual(await read(), today);
+      await page.click('#stations button');
+      assert.notDeepEqual(await read(), today);
+      await page.fill('#search', '7435 mark cres');
+      await page.press('#search', 'Enter');
+      assert.match(await page.textContent('#detail h3'), /reach/i);
+      assert.doesNotMatch(await page.innerText('#detail'), /\$|assessed/);
+      await shot(page, 'city-lot');
+      const [file] = await Promise.all([page.waitForEvent('download'), page.click('#csv-city')]);
+      assert.match(file.suggestedFilename(), /by-station/);
+      const small = await open({ viewport: { width: 360, height: 780 }, hasTouch: true, colorScheme: 'dark', city: true });
+      assert.equal(await small.evaluate(() => document.documentElement.scrollWidth), 360);
+      await shot(small, 'city-phone');
+    };
+    await Promise.all([city(), list(), build(), phone(), search()]);
     assert.deepEqual(errors, []);
     console.log('smoke test passed');
   } finally { await browser?.close(); server.kill(); }

@@ -14,7 +14,9 @@
 <main id="panel">
   <header>
     <h1>Burnaby transit site finder</h1>
-    <p>Groups of neighbouring lots that together could hold the height the city plans near rapid transit, with a rough cost and value.</p>
+    <div id="view" role="group" aria-label="View"><button data-view="city">City view</button><button data-view="site">Site view</button></div>
+    <p class="for-city">Can the heights in the 2050 plan be built on the lots that are there? Change a rule to see what moves.</p>
+    <p class="for-site">Groups of neighbouring lots that together could hold the height the city plans near rapid transit, with a rough cost and value.</p>
   </header>
 
   <section id="filters">
@@ -24,19 +26,48 @@
       <ul id="matches" role="listbox" hidden></ul>
     </div>
     <div><label for="station">Station</label><select id="station"></select></div>
-    <fieldset>
+    <fieldset class="for-site">
       <legend>Planned height, at least</legend>
       <div id="heights"></div>
     </fieldset>
-    <div>
+    <div class="for-site">
       <label for="lots">Lots to buy, at most <output id="lots-o"></output></label>
       <input type="range" id="lots" min="1" max="14" step="1">
     </div>
-    <label class="check"><input type="checkbox" id="rental"> Include rental buildings</label>
-    <label class="check"><input type="checkbox" id="large"> Include sites over 1 hectare</label>
+    <label class="check for-site"><input type="checkbox" id="rental"> Include rental buildings</label>
+    <label class="check for-site"><input type="checkbox" id="large"> Include sites over 1 hectare</label>
   </section>
 
-  <section id="results">
+  <section id="rules" class="for-city">
+    <h2 id="headline" aria-live="polite">Loading lots</h2>
+    <div id="bar" aria-hidden="true"></div>
+    <p class="note" id="moved"></p>
+    <div class="row"><h3>Rules to test</h3><button id="today" hidden>Back to today's rules</button></div>
+    <label for="gap-tall">Between towers (13+ storeys) <output id="gap-tall-o"></output></label>
+    <input type="range" id="gap-tall" min="15" max="30" step="5">
+    <label for="gap-mid">Between mid-rises (7 to 12) <output id="gap-mid-o"></output></label>
+    <input type="range" id="gap-mid" min="9" max="18" step="3">
+    <label for="gap-yard">From streets and lot lines <output id="gap-yard-o"></output></label>
+    <input type="range" id="gap-yard" min="2" max="4" step="1">
+    <label class="check"><input type="checkbox" id="slim"> Also try smaller buildings</label>
+    <p class="note">The bylaw already allows smaller buildings, but they usually cost more per home. This tests my assumption, not a rule.</p>
+  </section>
+
+  <section id="outcome" class="for-city">
+    <table id="split"><thead><tr><th>Available lots</th><th>Now</th><th id="versus">Change</th></tr></thead><tbody></tbody></table>
+    <h3>By station</h3>
+    <p class="note" id="stations-note"></p>
+    <ul id="stations"></ul>
+    <details>
+      <summary>Progress by station</summary>
+      <div class="wide"><table id="progress"></table></div>
+      <p class="note">New buildings are worked out from land titles and unit records, and applications from the city's rezoning pages. Internal permit records would be more exact.</p>
+    </details>
+    <button id="csv-city">Download station results as CSV</button>
+    <p class="note" id="saved-city" role="status"></p>
+  </section>
+
+  <section id="results" class="for-site">
     <div class="row">
       <h2 id="count" aria-live="polite">Loading lots</h2>
       <label class="hide" for="sort">Sort by</label>
@@ -51,7 +82,7 @@
   </section>
 
   <section>
-    <details>
+    <details class="for-site">
       <summary>Change prices and costs</summary>
       <label for="price">Homes sell for, per sq ft <output id="price-o"></output></label>
       <input type="range" id="price" min="700" max="1600" step="25">
@@ -67,7 +98,7 @@
       <input type="range" id="extra" min="0" max="300" step="10">
       <button id="reset-money">Reset to defaults</button>
     </details>
-    <details>
+    <details class="for-site">
       <summary>Change the home estimate</summary>
       <label for="home">Average home <output id="home-o"></output></label>
       <input type="range" id="home" min="45" max="100" step="5">
@@ -84,12 +115,19 @@
       <p>Each lot takes the storeys in the <a href="https://www.burnaby.ca/our-city/projects/burnabys-official-community-plan-project">Burnaby 2050 plan</a>, adopted in December 2025. Most lots still need rezoning to reach it. Extra storeys the city can grant for community benefits are not counted.</p>
       <h3>What fits</h3>
       <p>The <a href="https://www.burnaby.ca/our-city/projects/zoning-bylaw-rewrite">2026 zoning bylaw</a> has no floor area ratio. Shape rules set the limit: 3 m from lot lines, floors of at most 1,400 m² on storeys 7 to 12 and 900 m² above, and 15 m or 25 m between buildings. Next to a lower neighbour, half that distance is kept from the lot line. The app tries simple rectangular buildings and keeps those that fit.</p>
+      <div class="for-city">
+      <h3>Testing a rule</h3>
+      <p>Every available lot was grouped again for each setting, so the results are not just rescaled. Spacing also sets how far a building stays from a lower neighbour: half the distance, from the lot line. Homes use an average of 65 m², with the lower floors covering 50% of the site, less the homes there today.</p>
+      <p>Lots are grouped one after another, and the order matters. Read small changes as noise and large ones as a signal. Real buildings can take other shapes, so "cannot reach it" means that none of the shapes tried fit.</p>
+      <p>The tool shows what fits, not what is wise. Distance between buildings also protects light, privacy and fire safety, which are not measured here.</p>
+      </div>
       <h3>Suggested sites</h3>
       <p>Starting from each lot, neighbours with the same planned height are added until the full height fits. Small leftover lots join the site beside them. Up to 14 lots are combined. Other groupings may work as well or better, so try your own.</p>
       <h3>Lots left out of suggestions</h3>
       <p>Strata buildings with more than two titles, active or approved high-density rezonings, parks and public land, protected heritage, land mostly in a streamside area, and lots already built to about half the planned height or more.</p>
       <h3>Is a building finished?</h3>
       <p>The city does not publish a list of finished buildings, so the app works it out. New condo buildings count as finished when their homes have separate land titles, which happens once a building is built. I checked the 16 less obvious ones against the 2026 aerial photo, and each has a building in place. Rentals have no such titles, so they are marked "most likely finished" from unit addresses and building value. A building finished in the last few months may still show as approved.</p>
+      <div class="for-site">
       <h3>Cost and value</h3>
       <p>All homes are assumed to be condos for sale, in 2026 dollars before GST. The break-even price is what homes must sell for, on average, to pay for everything including profit and land.</p>
       <ul>
@@ -102,14 +140,16 @@
         <li><b>Design, loans and selling (30%) and profit (13%):</b> common rules of thumb. Change them if you have better figures.</li>
       </ul>
       <p>Where the plan asks for shops, that floor is assumed to pay for itself. As a check, the typical site planned for 20 storeys or more leaves about $150 to $175 for land per sq ft of building. The city's own <a href="https://www.burnaby.ca/sites/default/files/acquiadam/2025-10/Community-Benefit-Bonus.pdf">rates for extra condo floor space</a> are $140 to $185.</p>
+      </div>
       <h3>Has it been checked?</h3>
       <p id="checked"></p>
       <p>I also compared the 20 largest suggestions with the city's 2026 aerial photo. Nineteen show low buildings, parking or empty land. One, 4537 Brentwood Boulevard, is already under construction. Expect a few more like it.</p>
       <h3>Not covered</h3>
-      <p>Differences in sale price between areas, building rentals instead of condos, the cost of demolition, utilities and clean-up, slope, soil, easements, who owns each lot and whether they would sell. The number of owners is counted from land titles, so one person holding three lots counts as three and a title with two names counts as one.</p>
+      <p class="for-site">Differences in sale price between areas, building rentals instead of condos, the cost of demolition, utilities and clean-up, slope, soil, easements, who owns each lot and whether they would sell. The number of owners is counted from land titles, so one person holding three lots counts as three and a title with two names counts as one.</p>
+      <p class="for-city">Cost, demand, slope, soil, easements, sewer and water limits, shadows, and whether owners would sell.</p>
       <p>Rental buildings are inferred from zoning and unit records. Replacing five or more rental homes triggers <a href="https://www.burnaby.ca/sites/default/files/acquiadam/2026-06/Part-5-Rental-Housing-and-Bonus-Incentives.pdf">replacement rules</a>.</p>
       <p id="built"></p>
-      <p>Contains information licensed under the <a href="https://data.burnaby.ca/pages/open-government-licence">Open Government Licence – Burnaby</a>. Titles and assessed values come from the city's public property map.</p>
+      <p>Contains information licensed under the <a href="https://data.burnaby.ca/pages/open-government-licence">Open Government Licence – Burnaby</a>. Land titles<span class="for-site"> and assessed values</span> come from the city's public property map.</p>
     </details>
   </section>
 </main>
