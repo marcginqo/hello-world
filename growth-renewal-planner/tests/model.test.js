@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as M from '../web/model.js';
+import { find, sameAddress } from '../web/search.js';
 
 const load = (n) => JSON.parse(readFileSync(new URL(`../web/data/${n}.json`, import.meta.url)));
 const settings = (patch = {}) => { const s = structuredClone(M.DEFAULTS); for (const k in patch) Object.assign(s[k], patch[k]); return s; };
@@ -161,4 +162,29 @@ test('real data: pace changes the years, the list and the ranking', () => {
   assert.equal(none.length, 0);
   assert.notDeepEqual(without.map((p) => [p.id, p.needed]), plan.map((p) => [p.id, p.needed]));
   assert.notDeepEqual(half.slice(0, 10).map((p) => p.id), plan.slice(0, 10).map((p) => p.id));
+});
+
+const streets = load('addresses'), lotRows = load('parcels');
+test('addresses are found however they are typed', () => {
+  for (const q of ['6450 Telford Avenue', '6450 telford ave', '6450 Telford Aven', '6450 Telford Ave, Burnaby, BC V5H 2Z2', '#1201 6450 Telford Ave', '1201-6450 telford']) {
+    const [hit] = find(streets, q).hits;
+    assert.equal(hit?.label, '6450 Telford Avenue', q);
+    assert.equal(lotRows[hit.lot][0], '6450 Telford Av');
+  }
+  assert.match(find(streets, 'zzz road').note, /No Burnaby address/);
+  assert.match(find(streets, '4900 canada way').note, /No number 4900/);
+});
+test('every lot address in this app can be searched', () => {
+  const by = new Map();
+  for (const [name, rows] of streets) for (const [n, lot] of rows) { if (!by.has(n)) by.set(n, []); by.get(n).push([`${n} ${name}`, lot]); }
+  const lost = [];
+  let astray = 0;
+  for (const [address] of lotRows) {
+    if (!/^[1-9]\d* [A-Z0-9]/.test(address)) continue;
+    const entry = (by.get(parseInt(address, 10)) || []).find(([label]) => sameAddress(label, address));
+    if (!entry) lost.push(address);
+    else if (entry[1] < 0 || lotRows[entry[1]][0] !== address) astray++;
+  }
+  assert.ok(lost.length <= 1, `${lost.length} lost: ${lost.slice(0, 40).join('; ')}`);
+  assert.ok(astray === 0, `${astray} lead to another lot`);
 });

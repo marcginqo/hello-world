@@ -21,6 +21,7 @@ python pipeline/build.py       # lots, buildings and map context
 node pipeline/assemble.mjs     # group lots into sites
 python pipeline/outline.py     # merged site outlines
 node pipeline/check.mjs        # compare with real applications
+python pipeline/share_search.py  # give the other two apps the same address search
 ```
 
 `build.py` and `check.mjs` read the rezoning applications from `../growth-renewal-planner/web/data`.

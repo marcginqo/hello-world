@@ -31,6 +31,7 @@ npm test
 | `pipeline/download.py` | Fetches 14 layers from the city's ArcGIS server |
 | `pipeline/rezonings.py` | Reads the city's rezoning report (PDF). Holds the hand corrections |
 | `pipeline/addresses.py` | Matches report addresses to lots |
+| `web/search.js`, `web/data/addresses.json` | Address search, written by `../transit-site-finder/pipeline/share_search.py`. Run it after `build.py`, because it points addresses at this app's lots |
 | `pipeline/build.py` | Joins, network links, pipe overlaps |
 | `web/model.js` | Growth, capacity, scoring, projects and costs |
 | `web/app.js` | Interface and map |

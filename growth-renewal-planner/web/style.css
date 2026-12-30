@@ -39,7 +39,8 @@ button:hover { background: var(--fill) }
 .search input { width: 100% }
 #matches { position: absolute; z-index: 5; inset: 100% 0 auto; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 8px 24px #0003 }
 #matches li { padding: 9px 10px; border-radius: 4px; cursor: pointer }
-#matches li:hover, #matches li[aria-selected=true] { background: var(--fill) }
+#matches .tip { color: var(--soft); cursor: default }
+#matches li[role=option]:hover, #matches li[aria-selected=true] { background: var(--fill) }
 
 #totals { display: grid; grid-template-columns: .8fr 1fr 1.2fr; gap: 12px; margin: 18px 0 }
 #totals dt { font-size: 14px; color: var(--soft) }

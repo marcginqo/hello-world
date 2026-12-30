@@ -19,6 +19,7 @@ pip install -r pipeline/requirements.txt
 python pipeline/download.py   # city layers and LiDAR heights
 python pipeline/terrain.py    # hollows, height above creeks, river reach
 python pipeline/build.py      # files in web/data
+python ../transit-site-finder/pipeline/share_search.py   # address search, pointed at this app's lots
 ```
 
 `pipeline/pipes.py` links storm mains downstream and estimates capacity. `build.py` calls it.

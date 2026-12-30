@@ -26,7 +26,8 @@ a { color: light-dark(#00508f, #8fd0ff) }
 #search::placeholder { color: #4a5d6a }
 #matches { position: absolute; z-index: 5; inset: 100% 0 auto; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--bg); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 8px 24px #0005 }
 #matches li { padding: 10px; border-radius: 4px; cursor: pointer }
-#matches li[aria-selected=true], #matches li:hover { background: var(--fill) }
+#matches .tip { color: var(--soft); cursor: default }
+#matches li[aria-selected=true], #matches li[role=option]:hover { background: var(--fill) }
 #sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0 18px; border: 2px solid #fff; border-radius: 8px; overflow: hidden }
 #sources button { border: 0; background: none; color: #fff; font-weight: 600; font-size: 15px; padding: 0 4px }
 #sources [aria-pressed=true] { background: #fff; color: #00508f }

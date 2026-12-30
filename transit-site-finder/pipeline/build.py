@@ -22,7 +22,8 @@ STATIONS = {
     "Holdom": (501301, 5456885),
 }
 TYPES = {"AV": "AVENUE", "AVE": "AVENUE", "ST": "STREET", "DR": "DRIVE", "CR": "CRESCENT", "CRES": "CRESCENT", "CT": "COURT", "CRT": "COURT", "PL": "PLACE", "WY": "WAY", "HY": "HIGHWAY", "HWY": "HIGHWAY",
-         "RD": "ROAD", "BV": "BOULEVARD", "BLVD": "BOULEVARD", "CIR": "CIRCLE", "TERR": "TERRACE", "PKY": "PARKWAY", "CROSS": "CROSSING", "XG": "CROSSING", "PROM": "PROMENADE"}
+         "RD": "ROAD", "BV": "BOULEVARD", "BLVD": "BOULEVARD", "CIR": "CIRCLE", "TERR": "TERRACE", "PKY": "PARKWAY", "CROSS": "CROSSING", "XG": "CROSSING", "PROM": "PROMENADE",
+         "CL": "CLOSE", "PY": "PARKWAY", "TE": "TERRACE", "CI": "CIRCLE", "LN": "LANE", "GT": "GATE", "MS": "MEWS", "PR": "PROMENADE", "INL": "INLET", "CRK": "CREEK", "PK": "PARK", "RI": "RIVER"}
 HEIGHTS = {"40+": 40, "30": 30, "20": 20, "12": 12, "8": 8}
 BUILT = .5        # existing height over this share of the planned height counts as already built up
 RENTAL_HOMES = 5  # the bylaw's replacement rules start at five purpose-built rental homes

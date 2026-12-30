@@ -55,6 +55,22 @@ const PORT = 8099, shots = process.argv[2];
       assert.match(await text(page, 'detail'), /6470 and 6508 Silver[\s\S]*784[\s\S]*Move-in after queueing/);
       await shot(page, 'application');
 
+      // Addresses with a city, a second address on a lot, one with no lot, and no match
+      await page.fill('#search', '6450 Telford Avenue, Burnaby, BC');
+      await page.click('#matches [role=option]');
+      assert.match(await page.textContent('#detail h2'), /6450 Telford Av/);
+      await page.fill('#search', '7020 kingsway');
+      await page.press('#search', 'Enter');
+      assert.match(await page.textContent('#detail'), /7010 Kingsway.*7020 Kingsway is on this lot/);
+      await shot(page, 'second-address');
+      await page.fill('#search', '4700 kingsway');
+      await page.press('#search', 'Enter');
+      assert.match(await page.textContent('#detail'), /4700 Kingsway.*no ground lot/);
+      await shot(page, 'no-lot');
+      await page.fill('#search', 'zzz road');
+      assert.match(await page.textContent('#matches'), /No Burnaby address/);
+      await page.press('#search', 'Escape');
+
       await page.click('#tab-growth');
       assert.match(await text(page, 'application-summary'), /applications with/);
       await page.locator('#application-inputs').scrollIntoViewIfNeeded();

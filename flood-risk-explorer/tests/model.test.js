@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as M from '../web/model.js';
+import { find, sameAddress } from '../web/search.js';
 
 const load = (n) => JSON.parse(fs.readFileSync(new URL(`../web/data/${n}.json`, import.meta.url)));
 const data = { hollows: M.parseHollows(load('hollows')), buildings: M.parseBuildings(load('buildings')), pipes: M.parsePipes(load('pipes')), lots: M.parseLots(load('lots')) };
@@ -76,3 +77,28 @@ test('data files point at records that exist', () => {
   for (const p of data.pipes) assert.ok(p.capacity > 0 && p.ca > 0 && p.minutes >= 5);
 });
 test('csv text cannot run as a formula', () => assert.equal(M.toCsv([['=1+1', -2, 'a,"b"']]), `'=1+1,-2,"a,""b"""\r\n`));
+
+const streets = load('addresses'), lotRows = load('lots');
+test('addresses are found however they are typed', () => {
+  for (const q of ['6450 Telford Avenue', '6450 telford ave', '6450 Telford Aven', '6450 Telford Ave, Burnaby, BC V5H 2Z2', '#1201 6450 Telford Ave', '1201-6450 telford']) {
+    const [hit] = find(streets, q).hits;
+    assert.equal(hit?.label, '6450 Telford Avenue', q);
+    assert.equal(lotRows[hit.lot][0], '6450 Telford Av');
+  }
+  assert.match(find(streets, 'zzz road').note, /No Burnaby address/);
+  assert.match(find(streets, '4900 canada way').note, /No number 4900/);
+});
+test('every lot address in this app can be searched', () => {
+  const by = new Map();
+  for (const [name, rows] of streets) for (const [n, lot] of rows) { if (!by.has(n)) by.set(n, []); by.get(n).push([`${n} ${name}`, lot]); }
+  const lost = [];
+  let astray = 0;
+  for (const [address] of lotRows) {
+    if (!/^[1-9]\d* [A-Z0-9]/.test(address)) continue;
+    const entry = (by.get(parseInt(address, 10)) || []).find(([label]) => sameAddress(label, address));
+    if (!entry) lost.push(address);
+    else if (entry[1] < 0 || lotRows[entry[1]][0] !== address) astray++;
+  }
+  assert.ok(lost.length <= 1, `${lost.length} lost: ${lost.slice(0, 40).join('; ')}`);
+  assert.ok(astray === 0, `${astray} lead to another lot`);
+});

@@ -1,4 +1,5 @@
 import * as M from './model.js';
+import { find, sameAddress } from './search.js';
 
 {
   const $ = (id) => document.getElementById(id);
@@ -184,7 +185,7 @@ import * as M from './model.js';
       const creek = on.filter((b) => b.hand != null).sort((a, b) => a.hand - b.hand)[0];
       const low = on.filter((b) => b.ground != null).sort((a, b) => a.ground - b.ground)[0];
       const r = settings.rain;
-      html = `<h2>${esc(l.address)}</h2><p>Ground is about ${num(l.ground, 1)} m above sea level.${l.peat ? ' The lot is on mapped peat, which settles and holds water.' : ''}</p>
+      html = `<h2>${esc(l.address)}</h2>${picked.asked && !sameAddress(picked.asked, l.address) ? `<p>${esc(picked.asked)} is on this lot.</p>` : ''}<p>Ground is about ${num(l.ground, 1)} m above sea level.${l.peat ? ' The lot is on mapped peat, which settles and holds water.' : ''}</p>
         <h3>Heavy rain</h3><p${depth >= M.TOUCH ? ' class="bad"' : ''}>${!pit ? 'No building here touches a hollow.' : depth >= M.TOUCH ? `Up to ${num(depth, 1)} m of water at the wall in a ${r.years}-year storm with drains ${r.drains}% working.` : `A building here touches a hollow, but it stays under ${num(M.TOUCH * 100)} cm in a ${r.years}-year storm with drains ${r.drains}% working.`}</p>
         <h3>Storm pipe</h3><p>${l.pipe < 0 ? 'No storm pipe with an estimate within 60 m.' : esc(`The nearest pipe is ${pipeText(data.pipes[l.pipe], result.load[l.pipe])}`)}</p>
         <h3>Creeks</h3><p>${creek ? `Water would reach a building here if ${esc(creek.creek)} rose about ${num(Math.max(0.1, creek.hand), 1)} m.` : 'Buildings here are more than 3 m above the nearest creek or lake.'}</p>
@@ -219,39 +220,42 @@ import * as M from './model.js';
   }
 
   // ---------- address search ----------
-  let hits = [], active = -1;
-  const norm = (s) => s.toLowerCase().replace(/[.,]/g, '').replace(/\bstreet\b/, 'st').replace(/\bavenue\b|\bave\b/, 'av').replace(/\bdrive\b/, 'dr').replace(/\broad\b/, 'rd').replace(/\bhighway\b|\bhwy\b/, 'hy').replace(/\bway\b/, 'wy').replace(/\bplace\b/, 'pl').replace(/\bcrescent\b/, 'cr').replace(/\bcourt\b/, 'ct').replace(/\bboulevard\b|\bblvd\b/, 'bv').replace(/\s+/g, ' ').trim();
+  let hits = [], note = '', active = -1, streets = [];
   function drawHits() {
-    $('matches').hidden = !hits.length;
-    $('search').setAttribute('aria-expanded', !!hits.length);
-    $('matches').innerHTML = hits.map((l, i) => `<li role="option" id="hit-${i}" data-i="${i}" aria-selected="${i === active}">${esc(l.address)}</li>`).join('');
+    $('matches').hidden = !hits.length && !note;
+    $('search').setAttribute('aria-expanded', !$('matches').hidden);
+    $('matches').innerHTML = (note ? `<li class="tip" role="presentation">${esc(note)}</li>` : '') + hits.map((h, i) => `<li role="option" id="hit-${i}" data-i="${i}" aria-selected="${i === active}">${esc(h.label)}</li>`).join('');
     if (active >= 0) $('search').setAttribute('aria-activedescendant', `hit-${active}`); else $('search').removeAttribute('aria-activedescendant');
   }
-  function choose(l) {
-    $('search').value = l.address;
-    hits = [];
-    drawHits();
-    pick({ type: 'lot', key: l.id }, true);
-  }
-  $('search').addEventListener('input', () => {
-    const q = norm($('search').value);
-    hits = [];
-    const seen = new Set();
-    if (q.length > 1 && data) for (const l of data.lots) {
-      if (!seen.has(l.address) && norm(l.address).startsWith(q)) { hits.push(l); seen.add(l.address); }
-      if (hits.length === 7) break;
-    }
+  const closeHits = () => { hits = []; note = ''; active = -1; drawHits(); };
+  function look() {
+    ({ hits, note } = data ? find(streets, $('search').value) : { hits: [], note: $('search').value ? 'Addresses are still loading.' : '' });
     active = hits.length ? 0 : -1;
     drawHits();
-  });
+  }
+  function choose(h) {
+    $('search').value = h.label;
+    $('search').blur(); // closes the phone keyboard so the map can be seen
+    closeHits();
+    if (h.lot >= 0) { pick({ type: 'lot', key: h.lot, asked: h.label }, true); return; }
+    pick(null);
+    $('detail').innerHTML = `<button id="close" aria-label="Close">×</button><h2>${esc(h.label)}</h2><p>The city's lot data has no ground lot for this address, so there is no address report. The map still shows the building it is in.</p>`;
+    $('detail').hidden = false;
+    $('close').addEventListener('click', () => pick(null));
+    if (map) { marker = new maplibregl.Marker({ color: '#d92b1c' }).setLngLat(h.at).addTo(map); map.jumpTo({ center: h.at, zoom: 16.5 }); }
+    if (innerWidth <= 860) $('stage').scrollIntoView({ block: 'start' });
+  }
+  $('search').addEventListener('input', look);
+  $('search').addEventListener('focus', () => { if ($('search').value) { $('search').select(); look(); } });
   $('search').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { hits = []; drawHits(); }
+    if (e.key === 'Escape') closeHits();
+    if (e.key === 'Enter' && !hits.length) look();
     if (!hits.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; drawHits(); }
     if (e.key === 'Enter') { e.preventDefault(); choose(hits[active]); }
   });
-  $('search').addEventListener('blur', () => setTimeout(() => { hits = []; drawHits(); }, 150));
-  $('matches').addEventListener('pointerdown', (e) => { const li = e.target.closest('li'); if (li) { e.preventDefault(); choose(hits[+li.dataset.i]); } });
+  $('search').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('search')) closeHits(); }, 150));
+  $('matches').addEventListener('pointerdown', (e) => { const li = e.target.closest('[data-i]'); e.preventDefault(); if (li) choose(hits[+li.dataset.i]); });
 
   // ---------- map ----------
   const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
@@ -387,15 +391,16 @@ import * as M from './model.js';
   drawControls();
   drawLegend();
   (async () => {
-    const files = ['hollows', 'buildings', 'pipes', 'lots', 'context', 'meta'];
+    const files = ['hollows', 'buildings', 'pipes', 'lots', 'context', 'meta', 'addresses'];
     let done = 0;
     try {
-      const [hollows, buildings, pipes, lots, ctx, about] = await Promise.all(files.map(async (f) => {
+      const [hollows, buildings, pipes, lots, ctx, about, book] = await Promise.all(files.map(async (f) => {
         const j = await getJson(`data/${f}.json`);
         $('loading').textContent = `Loading the ground model, ${++done} of ${files.length}`;
         return j;
       }));
       data = { hollows: M.parseHollows(hollows), buildings: M.parseBuildings(buildings), pipes: M.parsePipes(pipes), lots: M.parseLots(lots) };
+      streets = book;
       context = ctx;
       meta = about;
       $('m-hollows').textContent = num(meta.hollows);

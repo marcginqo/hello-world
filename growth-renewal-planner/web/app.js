@@ -1,4 +1,5 @@
 import * as M from './model.js';
+import { find, sameAddress } from './search.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -285,7 +286,7 @@ function start(restored) {
       lots0 = parcel ? [parcel.index] : [];
       path = M.trace(data.mains, start);
       if (parcel) {
-        html = `<h2>${esc(parcel.address || 'Lot without an address')}</h2>` + facts([
+        html = `<h2>${esc(parcel.address || 'Lot without an address')}</h2>${next.asked && !sameAddress(next.asked, parcel.address) ? `<p>${esc(next.asked)} is on this lot.</p>` : ''}` + facts([
           ['2050 plan', parcel.landUse || 'Not designated'], ['Densest housing allowed', M.HOUSING_NAMES[parcel.code] || 'None assumed'], ['Lot size', `${num(parcel.area)} m²`],
           ['Added people by 2050', num(result.added[parcel.index], 1)]]);
         html += start < 0 ? '<p>No sewer main found within 120 m of this lot.</p>'
@@ -317,45 +318,54 @@ function start(restored) {
   const lines = (path) => ({ type: 'FeatureCollection', features: path.map((i) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: data.mains[i].coords } })) });
 
   // ---------- search ----------
-  let hits = [], active = -1;
+  let hits = [], note = '', active = -1, streets = [];
   const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  $('search').addEventListener('input', () => {
-    const q = norm($('search').value);
-    hits = [];
-    if (q.length > 1 && data) sites.forEach((s, id) => s.apps.forEach((a) => { if (hits.length < 3 && norm(`rez ${a.rez}`).includes(q)) hits.push({ address: `REZ #${a.rez}, ${a.address}`, site: id }); }));
-    if (q.length > 1 && data) for (const p of data.parcels) {
-      if (p.address && norm(p.address).startsWith(q)) hits.push(p);
-      if (hits.length >= 7) break;
-    }
-    if (q.length > 2 && data && !hits.length) hits = data.parcels.filter((p) => norm(p.address).includes(q)).slice(0, 7);
+  function look() {
+    const text = $('search').value, q = norm(text), list = [];
+    if (q.length > 1 && data) sites.forEach((s, id) => s.apps.forEach((a) => { if (list.length < 3 && norm(`rez ${a.rez}`).includes(q)) list.push({ label: `REZ #${a.rez}, ${a.address}`, site: id }); }));
+    const found = !data ? { hits: [], note: text ? 'Addresses are still loading.' : '' } : /^rez\b/.test(q) ? { hits: [], note: list.length ? '' : 'No rezoning application has that number.' } : find(streets, text, 7 - list.length);
+    hits = [...list, ...found.hits];
+    note = list.length ? '' : found.note;
     active = hits.length ? 0 : -1;
-    drawHits(q.length > 1 && !hits.length);
-  });
-  function drawHits(none) {
-    $('matches').hidden = !hits.length && !none;
+    drawHits();
+  }
+  function drawHits() {
+    $('matches').hidden = !hits.length && !note;
     $('search').setAttribute('aria-expanded', !$('matches').hidden);
     if (active >= 0) $('search').setAttribute('aria-activedescendant', `hit-${active}`); else $('search').removeAttribute('aria-activedescendant');
-    $('matches').innerHTML = none ? '<li>No matching address</li>' : hits.map((p, i) => `<li role="option" id="hit-${i}" data-i="${i}" aria-selected="${i === active}">${esc(p.address)}</li>`).join('');
+    $('matches').innerHTML = (note ? `<li class="tip" role="presentation">${esc(note)}</li>` : '') + hits.map((h, i) => `<li role="option" id="hit-${i}" data-i="${i}" aria-selected="${i === active}">${esc(h.label)}</li>`).join('');
   }
+  const closeHits = () => { hits = []; note = ''; active = -1; drawHits(); };
   function choose(i) {
-    const p = hits[i];
-    if (!p) return;
-    $('search').value = p.address;
-    hits = [];
-    drawHits();
-    pick(p.site == null ? { type: 'parcel', id: p.index } : { type: 'site', id: p.site }, true);
+    const h = hits[i];
+    if (!h) return;
+    $('search').value = h.label;
+    $('search').blur(); // closes the phone keyboard so the map can be seen
+    closeHits();
+    if (h.site != null) pick({ type: 'site', id: h.site }, true);
+    else if (h.lot >= 0) pick({ type: 'parcel', id: h.lot, asked: h.label }, true);
+    else {
+      pick(null);
+      $('detail').innerHTML = `<button class="close" id="close" aria-label="Close details">×</button><h2>${esc(h.label)}</h2><p>The city's lot data has no ground lot for this address, so its sewer cannot be traced. Click a lot beside it instead.</p>`;
+      $('detail').hidden = false;
+      $('close').onclick = () => pick(null);
+      map?.jumpTo({ center: h.at, zoom: 17 });
+      if (innerWidth <= 860) $('stage').scrollIntoView();
+    }
   }
+  $('search').addEventListener('input', look);
+  $('search').addEventListener('focus', () => { if ($('search').value) { $('search').select(); look(); } });
   $('search').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') choose(active);
-    else if (e.key === 'Escape') { hits = []; drawHits(); }
+    if (e.key === 'Enter') { if (!hits.length) look(); choose(active); }
+    else if (e.key === 'Escape') closeHits();
     else if (hits.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       active = (active + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length;
       drawHits();
     }
   });
-  $('matches').addEventListener('pointerdown', (e) => { const li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); choose(+li.dataset.i); } });
-  $('search').addEventListener('blur', () => { hits = []; drawHits(); });
+  $('matches').addEventListener('pointerdown', (e) => { const li = e.target.closest('[data-i]'); e.preventDefault(); if (li) choose(+li.dataset.i); });
+  $('search').addEventListener('blur', closeHits);
 
   // ---------- export ----------
   async function save(filename, text, type) {
@@ -509,13 +519,14 @@ function start(restored) {
   drawLegend();
   (async () => {
     let done = 0;
-    const files = ['mains', 'parcels', 'context', 'meta', 'applications'];
+    const files = ['mains', 'parcels', 'context', 'meta', 'applications', 'addresses'];
     try {
-      const [mains, parcels, ctx, about, apps] = await Promise.all(files.map(async (f) => {
+      const [mains, parcels, ctx, about, apps, book] = await Promise.all(files.map(async (f) => {
         const j = await getJson(`data/${f}.json`);
         $('loading').textContent = `Loading pipes and lots, ${++done} of ${files.length}`;
         return j;
       }));
+      streets = book;
       context = ctx;
       meta = about;
       data = M.prepare(M.parseMains(mains), M.parseParcels(parcels), M.parseApplications(apps));

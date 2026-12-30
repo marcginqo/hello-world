@@ -1,5 +1,5 @@
 // Address search. `streets` is [name, [[number, lot or -1, lng, lat], ...]], numbers in order. Pure functions.
-const SHORT = { hwy: 'highway', hy: 'highway', dr: 'drive', rd: 'road', wy: 'way', ct: 'court', crt: 'court', crct: 'court', blvd: 'boulevard', bv: 'boulevard', bvd: 'boulevard', ln: 'lane', pky: 'parkway', pkwy: 'parkway', cl: 'close', gr: 'green', north: 'n', n: 'n' };
+const SHORT = { hwy: 'highway', hy: 'highway', dr: 'drive', rd: 'road', wy: 'way', ct: 'court', crt: 'court', crct: 'court', blvd: 'boulevard', bv: 'boulevard', bvd: 'boulevard', ln: 'lane', pky: 'parkway', pkwy: 'parkway', cl: 'close', py: 'parkway', pk: 'park', gt: 'gate', ms: 'mews', xg: 'crossing', crk: 'creek', gr: 'green', north: 'n', n: 'n' };
 const words = (s) => s.toLowerCase().split(' ');
 
 export function parse(text) {
@@ -43,3 +43,8 @@ export function find(streets, text, most = 7) {
   }
   return { hits: found.slice(0, most).map(({ name, row }) => ({ label: `${row[0]} ${name}`, lot: row[1], at: [row[2], row[3]] })), note };
 }
+// '7020 Kingsway' is not '7010 Kingsway', but '6450 Telford Avenue' is '6450 Telford Av'
+export const sameAddress = (a, b) => {
+  const [x, y] = [a, b].map((s) => words((s || '').trim()));
+  return x.length === y.length && x.every((w, i) => w === y[i] || w.startsWith(y[i]) || w === SHORT[y[i]]);
+};
