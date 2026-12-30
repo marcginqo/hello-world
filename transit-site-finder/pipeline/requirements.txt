@@ -1,0 +1,4 @@
+geopandas>=1.1
+numpy
+pandas
+shapely>=2

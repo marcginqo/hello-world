@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Burnaby transit site finder</title>
+<meta name="claude:search" content="Interactive map for finding development sites near SkyTrain in Burnaby, BC. It groups neighbouring lots into sites big enough for the height the city plans, estimates homes from the 2026 zoning bylaw's setback, tower spacing and floor size rules, and shows the buildings in 3D. People filter by station, height and number of lots, click lots to build their own site, and download the list. Full-screen 3D map with a side panel.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="panel">
+  <header>
+    <h1>Burnaby transit site finder</h1>
+    <p>Groups of neighbouring lots that together could hold the height the city plans near rapid transit.</p>
+  </header>
+
+  <section id="filters">
+    <div class="search">
+      <label for="search">Address</label>
+      <input id="search" type="search" placeholder="Go to an address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="matches">
+      <ul id="matches" role="listbox" hidden></ul>
+    </div>
+    <div><label for="station">Station</label><select id="station"></select></div>
+    <fieldset>
+      <legend>Planned height, at least</legend>
+      <div id="heights"></div>
+    </fieldset>
+    <div>
+      <label for="lots">Lots to buy, at most <output id="lots-o"></output></label>
+      <input type="range" id="lots" min="1" max="14" step="1">
+    </div>
+    <label class="check"><input type="checkbox" id="rental"> Include rental buildings</label>
+    <label class="check"><input type="checkbox" id="large"> Include sites over 1 hectare</label>
+  </section>
+
+  <section id="results">
+    <div class="row">
+      <h2 id="count" aria-live="polite">Loading lots</h2>
+      <label class="hide" for="sort">Sort by</label>
+      <select id="sort"><option value="added">Most new homes</option><option value="easy">Fewest owners</option><option value="near">Closest to transit</option></select>
+    </div>
+    <ol id="list"></ol>
+    <button id="more" hidden>Show more</button>
+    <button id="csv">Download these sites as CSV</button>
+    <p class="note" id="saved" role="status"></p>
+  </section>
+
+  <section>
+    <details>
+      <summary>Change the home estimate</summary>
+      <label for="home">Average home <output id="home-o"></output></label>
+      <input type="range" id="home" min="45" max="100" step="5">
+      <label for="cover">Site covered by lower floors <output id="cover-o"></output></label>
+      <input type="range" id="cover" min="30" max="70" step="5">
+      <label for="open">Land for streets and parks on sites over 1 hectare <output id="open-o"></output></label>
+      <input type="range" id="open" min="0" max="50" step="5">
+      <button id="reset">Reset to defaults</button>
+    </details>
+    <details>
+      <summary>How this works and what it leaves out</summary>
+      <p><b>This is a first look, not zoning advice, an appraisal or a City of Burnaby product.</b> Check any site with the city's planning department.</p>
+      <h3>Planned height</h3>
+      <p>Each lot takes the storeys in the <a href="https://www.burnaby.ca/our-city/projects/burnabys-official-community-plan-project">Burnaby 2050 plan</a>, adopted in December 2025. Most lots still need rezoning to reach it. Extra storeys the city can grant for community benefits are not counted.</p>
+      <h3>What fits</h3>
+      <p>The <a href="https://www.burnaby.ca/our-city/projects/zoning-bylaw-rewrite">2026 zoning bylaw</a> has no floor area ratio. Shape rules set the limit: 3 m from lot lines, floors of at most 1,400 m² on storeys 7 to 12 and 900 m² above, and 15 m or 25 m between buildings. Next to a lower neighbour, half that distance is kept from the lot line. The app tries simple rectangular buildings and keeps those that fit.</p>
+      <h3>Suggested sites</h3>
+      <p>Starting from each lot, neighbours with the same planned height are added until the full height fits. Small leftover lots join the site beside them. Up to 14 lots are combined. Other groupings may work as well or better, so try your own.</p>
+      <h3>Lots left out of suggestions</h3>
+      <p>Strata buildings with more than two titles, active or approved high-density rezonings, parks and public land, protected heritage, land mostly in a streamside area, and lots already built to about half the planned height or more.</p>
+      <h3>Has it been checked?</h3>
+      <p id="checked"></p>
+      <p>I also compared the 20 largest suggestions with the city's 2026 aerial photo. Nineteen show low buildings, parking or empty land. One, 4537 Brentwood Boulevard, is already under construction. Expect a few more like it.</p>
+      <h3>Not covered</h3>
+      <p>Land prices, building costs, city charges, parking, slope, soil, easements, who owns each lot and whether they would sell. The number of owners is counted from land titles, so one person holding three lots counts as three and a title with two names counts as one.</p>
+      <p>Rental buildings are inferred from zoning and unit records. Replacing five or more rental homes triggers <a href="https://www.burnaby.ca/sites/default/files/acquiadam/2026-06/Part-5-Rental-Housing-and-Bonus-Incentives.pdf">replacement rules</a>.</p>
+      <p id="built"></p>
+      <p>Contains information licensed under the <a href="https://data.burnaby.ca/pages/open-government-licence">Open Government Licence – Burnaby</a>. Titles and the building share of assessed value come from the city's public property map.</p>
+    </details>
+  </section>
+</main>
+
+<div id="stage">
+  <div id="map" role="application" aria-label="Map of lots near rapid transit"></div>
+  <p id="loading">Loading lots</p>
+  <aside id="key"><details open>
+    <summary>Map key</summary>
+    <div id="legend"></div>
+  </details></aside>
+  <button id="tilt" aria-pressed="false">3D view</button>
+  <aside id="detail" hidden></aside>
+</div>
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

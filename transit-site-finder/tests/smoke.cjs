@@ -1,0 +1,80 @@
+// Drives the app in Chromium. Run: node tests/smoke.cjs [screenshot folder]
+const { chromium } = require('playwright');
+const { spawn } = require('node:child_process');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const PORT = 8097, shots = process.argv[2];
+
+(async () => {
+  const server = spawn('python3', ['-m', 'http.server', PORT, '--directory', path.join(__dirname, '../web')], { stdio: 'ignore' });
+  let browser;
+  try {
+    await new Promise((r) => setTimeout(r, 700));
+    browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+    const errors = [];
+    const open = async (options) => {
+      const page = await (await browser.newContext({ reducedMotion: 'reduce', ...options })).newPage();
+      page.on('pageerror', (e) => errors.push(e.message));
+      page.on('console', (m) => m.type() === 'error' && !/fonts\.g|ERR_/.test(m.text() + m.location().url) && errors.push(m.text()));
+      await page.goto(`http://localhost:${PORT}/`);
+      await page.waitForSelector('body[data-ready]', { timeout: 60000 });
+      return page;
+    };
+    const shot = async (page, name) => { if (shots) { await page.waitForTimeout(1800); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+    const count = async (page) => { await page.waitForTimeout(250); return +(await page.textContent('#count')).replace(/\D/g, ''); };
+
+    const list = async () => {
+      const page = await open({ viewport: { width: 1360, height: 850 } });
+      const n = await count(page);
+      assert.ok(n > 100);
+      await shot(page, 'city');
+      await page.click('[data-h="30"]');
+      assert.ok(await count(page) < n);
+      await page.click('#list button');
+      assert.match(await page.textContent('#detail'), /planned for (30|40\+) storeys/);
+      await shot(page, 'site');
+      const [file] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]);
+      assert.match(file.suggestedFilename(), /transit-sites/);
+      const name = await page.textContent('#detail h2');
+      await page.reload();
+      await page.waitForSelector('body[data-ready]', { timeout: 60000 });
+      assert.equal(await page.textContent('#detail h2'), name);
+    };
+    const build = async () => {
+      const page = await open({ viewport: { width: 1360, height: 850 }, colorScheme: 'dark' });
+      await page.locator('#lots').fill('4');
+      await count(page);
+      await page.selectOption('#sort', 'near');
+      await count(page);
+      await page.locator('#list button', { hasText: '3 lots' }).first().click();
+      await page.waitForTimeout(800);
+      const lots = async () => +(await page.textContent('#detail summary')).replace(/\D/g, '');
+      const before = await lots();
+      await page.click('#edit');
+      await page.waitForTimeout(800);
+      const map = await page.locator('#map').boundingBox();
+      await page.mouse.click(map.x + (270 + map.width - 400) / 2, map.y + (190 + map.height - 130) / 2); // where the site is framed
+      await page.waitForTimeout(300);
+      assert.notEqual(await lots(), before);
+      await shot(page, 'edit');
+      const homes = await page.textContent('#detail dd');
+      await page.click('summary:has-text("home estimate")');
+      await page.locator('#home').fill('100');
+      await page.waitForTimeout(250);
+      assert.notEqual(await page.textContent('#detail dd'), homes);
+    };
+    const phone = async () => {
+      const page = await open({ viewport: { width: 360, height: 780 }, hasTouch: true });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+      await shot(page, 'phone-top');
+      await page.fill('#search', '4500 kingsw');
+      await page.fill('#search', '65');
+      await page.press('#search', 'Enter');
+      assert.ok(await page.isVisible('#detail'));
+      await shot(page, 'phone');
+    };
+    await Promise.all([list(), build(), phone()]);
+    assert.deepEqual(errors, []);
+    console.log('smoke test passed');
+  } finally { await browser?.close(); server.kill(); }
+})().catch((e) => { console.error(e); process.exit(1); });

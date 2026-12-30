@@ -1,0 +1,94 @@
+/* Brick tones get darker as planned height rises. Teal is always the site you are working on. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fffdfa, #1c1815); --ink: light-dark(#241a14, #f5ece4); --soft: light-dark(#6a584c, #bda99a);
+  --rule: light-dark(#e6dad0, #3d332c); --fill: light-dark(#f7eee6, #2a231e);
+  --mine: light-dark(#00676b, #4fd1cb); --on-mine: light-dark(#ffffff, #0c2324); --warn: light-dark(#a02c12, #ff9c7d);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+html, body { height: 100%; margin: 0 }
+body { display: grid; grid-template-columns: 392px minmax(0, 1fr); background: var(--bg); color: var(--ink); font: 16px/1.5 "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif }
+#panel { height: 100%; overflow-y: auto; border-right: 1px solid var(--rule) }
+header, section { padding: 18px 20px 0 }
+h1 { margin: 0 0 6px; font-size: 27px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em }
+h2 { margin: 0; font-size: 21px; font-weight: 800; line-height: 1.2 }
+h3 { margin: 16px 0 2px; font-size: 16px }
+header p { margin: 0; color: var(--soft) }
+button, input, select { font: inherit; color: inherit }
+button { min-height: 44px; cursor: pointer }
+:focus-visible { outline: 3px solid var(--mine); outline-offset: 2px }
+a { color: var(--mine) }
+.hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#filters { display: grid; gap: 12px }
+label:not(.check, .hide), legend { display: flex; justify-content: space-between; font-weight: 500; padding: 0 }
+output { font-weight: 700 }
+select, input[type=search] { width: 100%; height: 44px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--fill) }
+input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--mine) }
+fieldset { margin: 0; padding: 0; border: 0 }
+#heights { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 4px }
+#heights button { border: 0; border-radius: 4px; padding: 0; font-weight: 700; opacity: .4 }
+#heights .in { opacity: 1 }
+#heights [aria-pressed=true] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink) }
+.check { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--mine); flex: none }
+.check + .check { margin-top: -8px }
+.search { position: relative }
+#matches { position: absolute; z-index: 6; inset: 100% 0 auto; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; box-shadow: 0 8px 24px #0004 }
+#matches li { padding: 10px; border-radius: 3px; cursor: pointer }
+#matches li[aria-selected=true], #matches li:hover { background: var(--fill) }
+#results { margin-top: 18px; border-top: 1px solid var(--rule) }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.row select { width: auto; max-width: 180px }
+#list { list-style: none; margin: 10px -8px 0; padding: 0 }
+#list button { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; width: 100%; padding: 9px 8px; border: 0; border-top: 1px solid var(--rule); background: none; text-align: left }
+#list button:hover { background: var(--fill) }
+#list button[aria-current=true] { background: var(--mine); color: var(--on-mine) }
+#list i { grid-row: span 2; display: grid; place-items: center; height: 44px; border-radius: 4px; font-style: normal; font-weight: 800 }
+#list b { text-align: right }
+#list small { grid-column: 2 / -1; font-size: 14px; color: var(--soft) }
+#list [aria-current=true] small { color: inherit }
+#more, #csv, #reset { width: 100%; margin-top: 10px; border: 1px solid var(--rule); border-radius: 4px; background: none; font-weight: 500 }
+.note { margin: 6px 0 0; font-size: 14px; color: var(--soft) }
+details { border-top: 1px solid var(--rule) }
+#key details { border: 0 }
+summary { padding: 12px 0; font-weight: 700; cursor: pointer }
+details p { margin: 4px 0; font-size: 15px }
+#panel section:last-child { padding-bottom: 32px }
+#stage { position: relative; height: 100%; overflow: hidden }
+#map { position: absolute; inset: 0 }
+#loading { position: absolute; inset: 45% 0 auto; width: max-content; max-width: 90%; margin: 0 auto; padding: 10px 16px; border-radius: 4px; background: var(--mine); color: var(--on-mine) }
+aside, #tilt { position: absolute; background: var(--bg); border: 0; border-radius: 6px; box-shadow: 0 2px 14px #0003 }
+#key { top: 12px; left: 12px; width: 230px; padding: 0 14px; font-size: 14px }
+#key summary { padding: 10px 0 }
+#legend { padding-bottom: 10px }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); margin: 4px 0 10px; border-radius: 4px; overflow: hidden }
+.steps span { padding: 4px 0; text-align: center; font-weight: 700 }
+.swatch { display: flex; gap: 8px; margin: 6px 0; line-height: 1.35 }
+.swatch i { flex: none; width: 18px; height: 14px; margin-top: 3px; border-radius: 2px }
+#tilt { top: 12px; right: 56px; padding: 0 14px; font-weight: 700 }
+#tilt[aria-pressed=true] { background: var(--mine); color: var(--on-mine) }
+#detail { right: 12px; bottom: 36px; width: 356px; max-height: calc(100% - 120px); overflow-y: auto; padding: 16px }
+#detail h2 { margin-right: 38px }
+#detail p { margin: 4px 0 }
+#close { position: absolute; top: 6px; right: 6px; width: 44px; border: 0; background: none; font-size: 22px }
+#detail dl { display: grid; grid-template-columns: repeat(3, auto); gap: 0 14px; margin: 12px 0; padding: 10px 0; border-block: 1px solid var(--rule) }
+#detail dt { font-size: 14px; color: var(--soft) }
+#detail dd { margin: 0; font-size: 22px; font-weight: 800 }
+#detail ul { margin: 6px 0; padding-left: 20px }
+#detail .warn { color: var(--warn); font-weight: 500 }
+#edit { width: 100%; margin-top: 8px; border: 2px solid var(--mine); border-radius: 4px; background: none; font-weight: 700 }
+#edit[aria-pressed=true] { background: var(--mine); color: var(--on-mine) }
+.place { font: 700 14px "Schibsted Grotesk", sans-serif; color: var(--ink); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg); pointer-events: none }
+.maplibregl-ctrl-attrib { font-size: 13px }
+@media (max-width: 860px) {
+  html, body { height: auto }
+  body { display: flex; flex-direction: column }
+  #panel { display: contents }
+  #stage { order: 2; height: 70vh; margin-top: 16px }
+  #panel section { order: 3 } #panel #filters { order: 1 }
+  #key { width: 190px }
+  #detail { left: 10px; right: 10px; bottom: 36px; width: auto; max-height: 55% }
+}
