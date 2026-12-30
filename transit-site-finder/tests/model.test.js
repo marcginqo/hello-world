@@ -148,4 +148,11 @@ test('every lot address can be searched and leads to its own lot', () => {
     assert.equal(world.lots[hit.lot].address, l.address);
   }
 });
+test('finished buildings are told apart from approved projects', () => {
+  const at = (q) => world.lots[find(streets, q).hits[0].lot];
+  for (const q of ['5685 Halley Avenue', '5987 Wilson Avenue', '6073 Wilson Avenue']) assert.equal(at(q).status, 'finished', q);
+  assert.equal(at('5980 Kathleen Avenue').status, 'likely'); // rental tower
+  for (const q of ['6035 Wilson Avenue', '5860 Olive Avenue', '4621 Dawson Street']) assert.equal(at(q).status, 'approved', q); // pits and cranes in the 2026 photo
+  for (const l of world.lots.filter(M.DONE)) assert.ok(!M.OPEN(l) && (l.status === 'likely' || l.strata > 2));
+});
 test('csv text cannot run as a formula', () => assert.equal(M.toCsv([['=1+1', -2, 'a,"b"']]), `'=1+1,-2,"a,""b"""\r\n`));

@@ -26,6 +26,7 @@ TYPES = {"AV": "AVENUE", "AVE": "AVENUE", "ST": "STREET", "DR": "DRIVE", "CR": "
          "CL": "CLOSE", "PY": "PARKWAY", "TE": "TERRACE", "CI": "CIRCLE", "LN": "LANE", "GT": "GATE", "MS": "MEWS", "PR": "PROMENADE", "INL": "INLET", "CRK": "CREEK", "PK": "PARK", "RI": "RIVER"}
 HEIGHTS = {"40+": 40, "30": 30, "20": 20, "12": 12, "8": 8}
 BUILT = .5        # existing height over this share of the planned height counts as already built up
+NEW_TITLE = "028"  # title numbers run in order. From about here on they date from after the city's high-density codes began
 RENTAL_HOMES = 5  # the bylaw's replacement rules start at five purpose-built rental homes
 
 
@@ -146,6 +147,11 @@ def main():
     # The property table keeps the pre-2026 code. "s" and "r" suffixes mark a high-density rezoning already approved.
     dense = t[t.PER_ZONING.fillna("").str.contains(r"CD.*RM\d[sr]")].BPD_GIS_ID
     p["dense"] = p.GIS_ID.isin(set(dense))
+    # A condo building gets its separate titles once it is built. A rental building never does, so it is judged
+    # by unit addresses and building value, unless the height on record is still that of a low older building.
+    newest = once[once.LEGAL_TYPE == "STRATA"].groupby("BPD_GIS_ID").pid.max()
+    p["titled"] = (p.strata > 2) & (p.GIS_ID.map(newest).fillna("") >= NEW_TITLE)
+    p["impr"] = get(money.impr)
     total = get(money.land) + get(money.impr)
     p["value"] = total
     p["worth"] = np.where(total > 0, get(money.impr) / total.replace(0, np.nan), np.nan)
@@ -183,6 +189,8 @@ def main():
     public = p.zone.isin(["P1", "P1a", "P2"]) | first.contains("Institutional|Parks") | p.ADDRESS.isna() | (p.ADDRESS.astype(str).str[:1].str.isdigit() != True)
 
     def status(i, r):
+        if r.titled and (i in active or r.dense):
+            return "finished"
         if i in active:
             return "application"
         if r.LTO_PID in her:
@@ -194,7 +202,7 @@ def main():
         if r.unknown or (r.tall == r.tall and r.tall / 3 >= BUILT * r.storeys):
             return "built"
         if r.dense:
-            return "approved"
+            return "likely" if r.alias >= 30 and r.impr >= 5e6 and not r.tall < 15 else "approved"
         return ""
 
     planned = p[p.storeys > 0]

@@ -201,6 +201,9 @@ export const connected = (world, ids) => {
 
 export const OPEN = (l) => !l.status && l.strata <= 2 && l.stream <= 0.5;
 
+// The new building is already there, so an estimate of what could be built makes no sense
+export const DONE = (l) => l.status === 'finished' || l.status === 'likely';
+
 export function describe(world, ids) {
   const lots = ids.map((i) => world.lots[i]);
   const nearest = lots.reduce((a, l) => (l.metres < a.metres ? l : a));

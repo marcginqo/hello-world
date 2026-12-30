@@ -107,7 +107,7 @@ import { find } from './search.js';
   });
 
   // ---------- the site being worked on ----------
-  const WHY = { application: 'has an active rezoning application', heritage: 'is protected heritage', public: 'is public or institutional land', park: 'is park or planned park', built: 'is already built up', approved: 'already has an approved high-density rezoning, so a project is probably under way' };
+  const WHY = { application: 'has an active rezoning application', heritage: 'is protected heritage', public: 'is public or institutional land', park: 'is park or planned park', built: 'is already built up', approved: 'has an approved high-density rezoning. City records do not show a finished building yet, so it may be waiting, under construction or only just done' };
   function choose(ids, zoom) {
     mine = [...ids];
     state.mine = mine;
@@ -124,14 +124,19 @@ import { find } from './search.js';
       if (!wide) $('stage').scrollIntoView({ block: 'start' });
     }
   }
+  function photo() {
+    const at = [0, 1].map((k) => { const v = mine.flatMap((i) => world.lots[i].rings[0].map((p) => p[k])); return ((Math.min(...v) + Math.max(...v)) / 2).toFixed(6); });
+    return `https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom=19&center=${at[1]},${at[0]}`;
+  }
   function drawDetail() {
     const r = M.count(world, mine, drawn, rules()), a = M.describe(world, mine), $m = money(r, a, state), whole = M.connected(world, mine);
+    if (a.lots.every(M.DONE)) { drawDone(a); return; }
     const heights = new Set(a.lots.map((l) => l.storeys));
     const notes = [], warn = (t) => notes.push(`<li class="warn">${t}</li>`), say = (t) => notes.push(`<li>${t}</li>`);
     if (!whole) warn('These lots do not all touch, so they cannot be one site.');
     if (!r.reaches) warn(`Too tight for ${tall(r.storeys)} storeys. About ${r.top} fit. Add a neighbouring lot.`);
     if (heights.size > 1) warn(`Planned heights differ. The lowest, ${tall(r.storeys)} storeys, is used.`);
-    for (const l of a.lots) if (l.status) warn(`${esc(l.address || 'A lot')} ${WHY[l.status]}${l.application ? ` (${esc(l.application)})` : ''}.`);
+    for (const l of a.lots) if (M.DONE(l)) warn(`${esc(l.address || 'A lot')} already has a new building${l.status === 'likely' ? ', most likely finished' : ''}.`); else if (l.status) warn(`${esc(l.address || 'A lot')} ${WHY[l.status]}${l.application ? ` (${esc(l.application)})` : ''}.`);
     if (a.lots.some((l) => l.strata > 2)) warn(`Includes strata buildings with ${num(a.lots.reduce((s, l) => s + (l.strata > 2 ? l.strata : 0), 0))} titles.`);
     if (a.rental) warn(`Likely rental building, about ${plural(a.rental, 'home')}. Tenant and replacement rules may apply, and their cost is not in the figures.`);
     if (a.stream > 0.05) warn('Partly inside a streamside protection area.');
@@ -143,7 +148,6 @@ import { find } from './search.js';
     if ($m.share) say(`${num($m.share * 100)}% of homes must be below-market rentals. They are valued at 40% of the sale price.`);
     const zones = [...new Set(a.lots.map((l) => l.zone).filter(Boolean))];
     if (zones.length) say(`Zoned ${esc(zones.join(', '))} today.`);
-    const at = [0, 1].map((k) => { const v = mine.flatMap((i) => world.lots[i].rings[0].map((p) => p[k])); return ((Math.min(...v) + Math.max(...v)) / 2).toFixed(6); });
     const scroll = $('detail').scrollTop;
     $('detail').innerHTML = `<button id="close" aria-label="Close">×</button><h2>${esc(M.siteName(world, mine))}</h2>
       <p>${num(a.metres)} m from ${esc(context.stations[a.station][0])}, planned for ${tall(r.storeys)} storeys</p>
@@ -152,13 +156,27 @@ import { find } from './search.js';
       <table><tbody>${[['Home sales', $m.sales], ['Building and parking', -$m.build], ['Design, loans, selling', -$m.soft], ['Government charges', -$m.charges], [`Builder's profit`, -$m.profit], [`Land, assessed plus ${state.extra}%`, $m.land == null ? null : -$m.land]].map(([k, v]) => `<tr><th>${k}</th><td>${v == null ? 'unknown' : million(v)}</td></tr>`).join('')}</tbody>
       <tfoot><tr><th>${$m.left == null ? 'Left to pay for land' : $m.left < 0 ? 'Short by' : 'Left over'}</th><td>${million($m.left == null ? $m.sales - $m.build - $m.soft - $m.charges - $m.profit : Math.abs($m.left))}</td></tr></tfoot></table>
       <ul>${notes.join('')}</ul>
-      <p><a href="https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom=19&center=${at[1]},${at[0]}" target="_blank" rel="noopener">See the aerial photo in Google Maps</a></p>
+      <p><a href="${photo()}" target="_blank" rel="noopener">See the aerial photo in Google Maps</a></p>
       <button id="edit" aria-pressed="${editing}">${editing ? 'Click lots on the map, then finish here' : 'Add or remove lots'}</button>
       <details><summary>${plural(mine.length, 'lot')}</summary><p>${a.lots.map((l) => esc(l.address || 'No address')).join('<br>')}</p></details>`;
     $('detail').hidden = false;
     $('detail').scrollTop = scroll;
     $('close').addEventListener('click', () => choose([]));
     $('edit').addEventListener('click', () => { editing = !editing; drawDetail(); $('edit').focus(); map?.easeTo(editing ? { pitch: 0, bearing: 0 } : { pitch: 58, bearing: -20 }); }); // lots are easier to hit from above
+  }
+
+  function drawDone(a) {
+    const [l] = a.lots, sure = a.lots.every((x) => x.status === 'finished');
+    $('detail').innerHTML = `<button id="close" aria-label="Close">×</button><h2>${esc(M.siteName(world, mine))}</h2>
+      <p>${num(a.metres)} m from ${esc(context.stations[a.station][0])}</p>
+      <h3>${sure ? 'New building, finished' : 'New building, most likely finished'}</h3>
+      <p>${sure ? `${num(a.lots.reduce((s, x) => s + x.strata, 0))} homes here have their own land titles. A condo building gets those once it is built.` : 'This looks like a rental building. The city lists many unit addresses here and a high building value, but there is no record that confirms the finish.'}</p>
+      ${l.application ? `<p>A rezoning application (${esc(l.application)}) is also open here.</p>` : ''}
+      <p>There is no estimate, because the site is already used.</p>
+      ${a.lots.some((x) => !x.floor) ? '<p>The city\'s 3D building data does not include it yet, so the lot looks empty on this map.</p>' : ''}
+      <p><a href="${photo()}" target="_blank" rel="noopener">See the aerial photo in Google Maps</a></p>`;
+    $('detail').hidden = false;
+    $('close').addEventListener('click', () => choose([]));
   }
 
   // ---------- address ----------
@@ -241,11 +259,11 @@ import { find } from './search.js';
     for (const id of lit) if (!next.has(id)) map.setFeatureState({ source: 'sites', id }, { on: false });
     for (const id of next) if (!lit.has(id)) map.setFeatureState({ source: 'sites', id }, { on: true });
     lit = next;
-    const set = new Set(mine);
-    map.getSource('mine').setData(fc(mine.map((i) => feature('MultiPolygon', many(world.lots[i].rings), i, { low: drawn.base * STOREY }))));
-    map.getSource('towers').setData(fc(drawn ? drawn.blocks.map((p, i) => feature('Polygon', [p], i, { top: drawn.top * STOREY })) : []));
+    const set = new Set(mine), done = mine.length && mine.every((i) => M.DONE(world.lots[i])); // a finished site keeps today's buildings
+    map.getSource('mine').setData(fc(mine.map((i) => feature('MultiPolygon', many(world.lots[i].rings), i, { low: done ? 0 : drawn.base * STOREY }))));
+    map.getSource('towers').setData(fc(drawn && !done ? drawn.blocks.map((p, i) => feature('Polygon', [p], i, { top: drawn.top * STOREY })) : []));
     // Hide today's buildings where the new ones are drawn
-    map.setFilter('buildings', set.size ? ['!', ['in', ['id'], ['literal', under(mine)]]] : null);
+    map.setFilter('buildings', set.size && !done ? ['!', ['in', ['id'], ['literal', under(mine)]]] : null);
   }
   function under(ids) {
     const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > p[1] !== r[j][1] > p[1] && p[0] < ((r[j][0] - r[i][0]) * (p[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };

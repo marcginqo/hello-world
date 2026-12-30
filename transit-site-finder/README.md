@@ -51,6 +51,7 @@ python pipeline/share_search.py  # give the other two apps the same address sear
 - Half a parking stall per home, 30% on top of construction for design, loans and selling, 13% profit, and below-market homes worth 40% of a sold home.
 - Land costs today's assessed value plus 20%. Unit records repeat the value of the whole lot, so only titles are added up.
 - Sewer charges use the Fraser area rate, the higher of the two in Burnaby.
+- A condo building counts as finished when its homes have separate titles issued since about 2010. A rental building counts as most likely finished with 30 or more unit addresses and a building value of $5 million or more, unless the height on record is that of an older low building. The city publishes no list of finished buildings.
 - Titles and assessed values come from the table behind the city's public property map, which is not in the open data catalogue. Each lot keeps its total, rounded to $10,000, and the building share, rounded to 5%.
 
 ## Checks
