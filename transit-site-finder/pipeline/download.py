@@ -20,7 +20,7 @@ LAYERS = {
     "titles": "BurnabyMap/BBY_PUBLIC_TBL/MapServer/1",
 }
 # The property table has one row per title. Only what the pipeline needs is downloaded.
-FIELDS = {"titles": "OBJECTID,BPD_GIS_ID,LEGAL_TYPE,PER_ZONING,PTS_GROSS_LAND_VALUE_CURRENT,PTS_GROSS_IMPR_VALUE_CURRENT"}
+FIELDS = {"titles": "OBJECTID,BPD_GIS_ID,LEGAL_TYPE,PTS_LTO_PID,ADDR_FULL,PER_ZONING,PTS_GROSS_LAND_VALUE_CURRENT,PTS_GROSS_IMPR_VALUE_CURRENT"}
 
 
 def get(url, **params):

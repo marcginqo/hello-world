@@ -39,6 +39,8 @@ fieldset { margin: 0; padding: 0; border: 0 }
 #matches { position: absolute; z-index: 6; inset: 100% 0 auto; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; box-shadow: 0 8px 24px #0004 }
 #matches li { padding: 10px; border-radius: 3px; cursor: pointer }
 #matches li[aria-selected=true], #matches li:hover { background: var(--fill) }
+#matches .tip { color: var(--soft); cursor: default }
+#matches .tip:hover { background: none }
 #results { margin-top: 18px; border-top: 1px solid var(--rule) }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .row select { width: auto; max-width: 180px }
@@ -50,7 +52,7 @@ fieldset { margin: 0; padding: 0; border: 0 }
 #list b { text-align: right }
 #list small { grid-column: 2 / -1; font-size: 14px; color: var(--soft) }
 #list [aria-current=true] small { color: inherit }
-#more, #csv, #reset { width: 100%; margin-top: 10px; border: 1px solid var(--rule); border-radius: 4px; background: none; font-weight: 500 }
+#more, #csv, #reset, #reset-money { width: 100%; margin-top: 10px; border: 1px solid var(--rule); border-radius: 4px; background: none; font-weight: 500 }
 .note { margin: 6px 0 0; font-size: 14px; color: var(--soft) }
 details { border-top: 1px solid var(--rule) }
 #key details { border: 0 }
@@ -77,6 +79,11 @@ aside, #tilt { position: absolute; background: var(--bg); border: 0; border-radi
 #detail dl { display: grid; grid-template-columns: repeat(3, auto); gap: 0 14px; margin: 12px 0; padding: 10px 0; border-block: 1px solid var(--rule) }
 #detail dt { font-size: 14px; color: var(--soft) }
 #detail dd { margin: 0; font-size: 22px; font-weight: 800 }
+#detail h3 { margin-top: 0 }
+#detail table { width: 100%; border-collapse: collapse; font-size: 15px }
+#detail th { text-align: left; font-weight: 400; padding: 2px 0 }
+#detail td { text-align: right; white-space: nowrap }
+#detail tfoot th, #detail tfoot td { border-top: 1px solid var(--rule); font-weight: 800; padding-top: 5px }
 #detail ul { margin: 6px 0; padding-left: 20px }
 #detail .warn { color: var(--warn); font-weight: 500 }
 #edit { width: 100%; margin-top: 8px; border: 2px solid var(--mine); border-radius: 4px; background: none; font-weight: 700 }

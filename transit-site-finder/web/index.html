@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Burnaby transit site finder</title>
-<meta name="claude:search" content="Interactive map for finding development sites near SkyTrain in Burnaby, BC. It groups neighbouring lots into sites big enough for the height the city plans, estimates homes from the 2026 zoning bylaw's setback, tower spacing and floor size rules, and shows the buildings in 3D. People filter by station, height and number of lots, click lots to build their own site, and download the list. Full-screen 3D map with a side panel.">
+<meta name="claude:search" content="Interactive map for finding development sites near SkyTrain in Burnaby, BC. It groups neighbouring lots into sites big enough for the height the city plans, estimates homes from the 2026 zoning bylaw's setback, tower spacing and floor size rules, shows the buildings in 3D and gives a rough cost, value and break-even price per site. People search an address, filter by station, height and number of lots, click lots to build their own site, and download the list. Full-screen 3D map with a side panel.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
@@ -14,13 +14,13 @@
 <main id="panel">
   <header>
     <h1>Burnaby transit site finder</h1>
-    <p>Groups of neighbouring lots that together could hold the height the city plans near rapid transit.</p>
+    <p>Groups of neighbouring lots that together could hold the height the city plans near rapid transit, with a rough cost and value.</p>
   </header>
 
   <section id="filters">
     <div class="search">
       <label for="search">Address</label>
-      <input id="search" type="search" placeholder="Go to an address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="matches">
+      <input id="search" type="search" placeholder="Number and street, like 4800 Kingsway" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="matches">
       <ul id="matches" role="listbox" hidden></ul>
     </div>
     <div><label for="station">Station</label><select id="station"></select></div>
@@ -40,8 +40,10 @@
     <div class="row">
       <h2 id="count" aria-live="polite">Loading lots</h2>
       <label class="hide" for="sort">Sort by</label>
-      <select id="sort"><option value="added">Most new homes</option><option value="easy">Fewest owners</option><option value="near">Closest to transit</option></select>
+      <select id="sort"><option value="even">Break-even price</option><option value="added">Most new homes</option><option value="easy">Fewest owners</option><option value="near">Closest to transit</option></select>
     </div>
+    <p class="note" id="pay"></p>
+    <p class="note" id="unit"></p>
     <ol id="list"></ol>
     <button id="more" hidden>Show more</button>
     <button id="csv">Download these sites as CSV</button>
@@ -49,6 +51,22 @@
   </section>
 
   <section>
+    <details>
+      <summary>Change prices and costs</summary>
+      <label for="price">Homes sell for, per sq ft <output id="price-o"></output></label>
+      <input type="range" id="price" min="700" max="1600" step="25">
+      <label for="build">Construction cost, against the 2026 guide <output id="build-o"></output></label>
+      <input type="range" id="build" min="70" max="150" step="5">
+      <label for="stalls">Parking stalls per home <output id="stalls-o"></output></label>
+      <input type="range" id="stalls" min="0" max="1.5" step="0.1">
+      <label for="soft">Design, loans and selling, on top of construction <output id="soft-o"></output></label>
+      <input type="range" id="soft" min="15" max="50" step="1">
+      <label for="profit">Builder's profit, share of sales <output id="profit-o"></output></label>
+      <input type="range" id="profit" min="5" max="25" step="1">
+      <label for="extra">Land price above assessed value <output id="extra-o"></output></label>
+      <input type="range" id="extra" min="0" max="300" step="10">
+      <button id="reset-money">Reset to defaults</button>
+    </details>
     <details>
       <summary>Change the home estimate</summary>
       <label for="home">Average home <output id="home-o"></output></label>
@@ -70,14 +88,26 @@
       <p>Starting from each lot, neighbours with the same planned height are added until the full height fits. Small leftover lots join the site beside them. Up to 14 lots are combined. Other groupings may work as well or better, so try your own.</p>
       <h3>Lots left out of suggestions</h3>
       <p>Strata buildings with more than two titles, active or approved high-density rezonings, parks and public land, protected heritage, land mostly in a streamside area, and lots already built to about half the planned height or more.</p>
+      <h3>Cost and value</h3>
+      <p>All homes are assumed to be condos for sale, in 2026 dollars before GST. The break-even price is what homes must sell for, on average, to pay for everything including profit and land.</p>
+      <ul>
+        <li><b>Sale price, $1,150 per sq ft:</b> close to 2026 asking prices for new Burnaby condos on listing sites, which mostly run from $1,100 to $1,250. Homes often sell for less than asking, and prices differ by area. One price is used for every site.</li>
+        <li><b>Construction:</b> the middle of the Vancouver range in the <a href="https://image.hello.altusgroup.com/lib/fe2d11747364047a721170/m/1/Altus_2026_Canadian-Cost-Guide_ENG.pdf">Altus 2026 cost guide</a>, from $308 per sq ft for 6 storeys to $408 for 40.</li>
+        <li><b>Parking:</b> about $93,000 per underground stall, using the same guide and 375 sq ft per stall. The city requires no parking for homes near transit. Half a stall per home is my assumption.</li>
+        <li><b>Government charges:</b> $59,685 per home at rates from January 1, 2027. That covers <a href="https://www.burnaby.ca/services-and-payments/development-permits-construction/development-funding-program">Burnaby</a>, <a href="https://metrovancouver.org/services/water/regional-water-development-cost-charge">Metro Vancouver</a>, <a href="https://www.translink.ca/about-us/about-translink/taxes-and-charges/development-cost-charges">TransLink</a> and schools. Credits for homes torn down are not counted.</li>
+        <li><b>Below-market rentals:</b> 10% of homes in west Burnaby and 5% in the east, for 12 storeys and up, under the 2026 bylaw. Valuing them at 40% of a sold home is my assumption.</li>
+        <li><b>Land:</b> today's assessed value plus 20%. Assessed values often reflect the current use, so owners may ask for much more. Treat the amount left over as room to bargain, not as profit.</li>
+        <li><b>Design, loans and selling (30%) and profit (13%):</b> common rules of thumb. Change them if you have better figures.</li>
+      </ul>
+      <p>Where the plan asks for shops, that floor is assumed to pay for itself. As a check, the typical site planned for 20 storeys or more leaves about $150 to $175 for land per sq ft of building. The city's own <a href="https://www.burnaby.ca/sites/default/files/acquiadam/2025-10/Community-Benefit-Bonus.pdf">rates for extra condo floor space</a> are $140 to $185.</p>
       <h3>Has it been checked?</h3>
       <p id="checked"></p>
       <p>I also compared the 20 largest suggestions with the city's 2026 aerial photo. Nineteen show low buildings, parking or empty land. One, 4537 Brentwood Boulevard, is already under construction. Expect a few more like it.</p>
       <h3>Not covered</h3>
-      <p>Land prices, building costs, city charges, parking, slope, soil, easements, who owns each lot and whether they would sell. The number of owners is counted from land titles, so one person holding three lots counts as three and a title with two names counts as one.</p>
+      <p>Differences in sale price between areas, building rentals instead of condos, the cost of demolition, utilities and clean-up, slope, soil, easements, who owns each lot and whether they would sell. The number of owners is counted from land titles, so one person holding three lots counts as three and a title with two names counts as one.</p>
       <p>Rental buildings are inferred from zoning and unit records. Replacing five or more rental homes triggers <a href="https://www.burnaby.ca/sites/default/files/acquiadam/2026-06/Part-5-Rental-Housing-and-Bonus-Incentives.pdf">replacement rules</a>.</p>
       <p id="built"></p>
-      <p>Contains information licensed under the <a href="https://data.burnaby.ca/pages/open-government-licence">Open Government Licence – Burnaby</a>. Titles and the building share of assessed value come from the city's public property map.</p>
+      <p>Contains information licensed under the <a href="https://data.burnaby.ca/pages/open-government-licence">Open Government Licence – Burnaby</a>. Titles and assessed values come from the city's public property map.</p>
     </details>
   </section>
 </main>

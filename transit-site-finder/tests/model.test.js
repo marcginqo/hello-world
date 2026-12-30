@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as M from '../web/model.js';
+import { money, PRICES, CHARGES, belowShare } from '../web/money.js';
+import { find, parse } from '../web/search.js';
 
 const load = (n) => JSON.parse(fs.readFileSync(new URL(`../web/data/${n}.json`, import.meta.url)));
 // A made-up block: rectangles in metres turned into lots
@@ -71,6 +73,7 @@ test('names and filters', () => {
 
 const world = M.prepare(M.parseLots(load('lots')), load('others')), sites = M.parseSites(load('sites'));
 const counted = sites.map((s) => ({ ...s, ...M.count(world, s.lots, s.shape), about: M.describe(world, s.lots) }));
+for (const s of counted) s.money = money(s, s.about);
 const all = { station: -1, storeys: 8, lots: 14, rental: true, large: true, sort: 'added' };
 test('suggested sites are whole, separate and hold their planned height', () => {
   const used = sites.flatMap((s) => s.lots);
@@ -96,5 +99,53 @@ test('filters only narrow the list, and sorting holds', () => {
 });
 test('lot records are sound', () => {
   for (const l of world.lots) assert.ok(M.CLASSES.includes(l.storeys) && l.metres <= 800 && l.area > 0 && l.near.every(([j]) => world.lots[j].near.some(([k]) => k === l.id)));
+});
+test('money adds up, and the break-even price really breaks even', () => {
+  for (const s of counted.filter((x, i) => i % 25 === 0 && x.about.value != null)) {
+    const m = s.money;
+    assert.ok(Math.abs(m.sales - m.build - m.soft - m.charges - m.profit - m.land - m.left) < 1);
+    assert.ok(Math.abs(money(s, s.about, { ...PRICES, price: m.even }).left) < 1);
+    assert.equal(m.charges, s.homes * CHARGES);
+    assert.ok(money(s, s.about, { ...PRICES, price: 1300 }).left > m.left);
+    for (const k of ['build', 'stalls', 'soft', 'profit', 'extra']) assert.ok(money(s, s.about, { ...PRICES, [k]: PRICES[k] * 1.2 }).even > m.even, k);
+  }
+});
+test('a worked example matches sums done by hand', () => {
+  const r = { floor: 1100, shops: 100, storeys: 12, top: 12, homes: 13 }, m = money(r, { station: 1, value: 1e6 });
+  const sqft = 10763.9;
+  assert.ok(Math.abs(m.sales - sqft * 0.85 * (0.9 + 0.1 * 0.4) * 1150) < 1);
+  assert.ok(Math.abs(m.build - (sqft * 365 + 13 * 0.5 * 375 * 247.5)) < 1);
+  assert.equal(m.charges, 13 * 59685);
+  assert.equal(m.land, 1.2e6);
+});
+test('below-market homes follow the bylaw table', () => assert.deepEqual([belowShare(8, 1), belowShare(12, 1), belowShare(40, 9)], [0, 0.1, 0.05]));
+test('a site with no assessed value gets no break-even price and sorts last', () => {
+  const list = M.choose(counted, { ...all, sort: 'even' }).map((s) => s.money.even);
+  assert.ok(list.every((v, i) => !i || (v ?? Infinity) >= (list[i - 1] ?? Infinity)));
+  assert.equal(money(counted[0], { ...counted[0].about, value: null }).left, null);
+});
+const streets = load('addresses'), first = (q) => find(streets, q).hits[0]?.label;
+test('addresses are found however they are typed', () => {
+  for (const q of ['6450 Telford Avenue', '6450 telford ave', '6450 TELFORD AV.', '6450 Telford Aven', '6450 telford', '6450 Telford Ave, Burnaby, BC V5H 2Z2', '#1201 6450 Telford Ave', '1201-6450 Telford', 'unit 5 6450 telford']) assert.equal(first(q), '6450 Telford Avenue', q);
+  assert.equal(first('4567 lougheed hwy'), '4567 Lougheed Highway');
+  assert.equal(first('4949 canada way burnaby'), '4949 Canada Way');
+  assert.equal(first('7201 11th'), '7201 11th Avenue');
+  assert.match(first('telford'), /Telford/);
+});
+test('search explains itself when nothing matches exactly', () => {
+  assert.match(find(streets, '4900 canada way').note, /No number 4900/);
+  assert.match(find(streets, 'wilingdon').note, /Similar/);
+  assert.match(find(streets, 'zzz road').note, /No Burnaby address/);
+  assert.deepEqual(find(streets, ''), { hits: [], note: '' });
+  assert.deepEqual(parse('10th ave'), { number: null, street: ['10th', 'ave'] });
+});
+test('every lot address can be searched and leads to its own lot', () => {
+  for (const [, rows] of streets) for (const [n, lot, x, y] of rows) assert.ok(n > 0 && lot < world.lots.length && Math.abs(x + 122.98) < 0.2 && Math.abs(y - 49.24) < 0.1);
+  const long = { Av: 'Avenue', St: 'Street', Hy: 'Highway' };
+  for (const l of world.lots.filter((x, i) => i % 60 === 0 && /^\d+ .* (Av|St|Hy)$/.test(x.address))) {
+    const hit = find(streets, l.address).hits[0];
+    assert.equal(hit.label, l.address.replace(/(Av|St|Hy)$/, (t) => long[t]));
+    assert.equal(world.lots[hit.lot].address, l.address);
+  }
 });
 test('csv text cannot run as a formula', () => assert.equal(M.toCsv([['=1+1', -2, 'a,"b"']]), `'=1+1,-2,"a,""b"""\r\n`));

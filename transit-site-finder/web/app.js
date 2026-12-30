@@ -1,27 +1,32 @@
 import * as M from './model.js';
+import { money, PRICES } from './money.js';
+import { find } from './search.js';
 
 {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const num = (n, d = 0) => Number(n).toLocaleString('en-CA', { minimumFractionDigits: d, maximumFractionDigits: d });
   const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
-  const KEY = 'burnaby-transit-sites-1', PAGE = 10, STOREY = 3.2;
+  const KEY = 'burnaby-transit-sites-2', PAGE = 10, STOREY = 3.2;
   const tall = (n) => (n === 40 ? '40+' : n);
 
   // ---------- settings ----------
-  const start = { station: -1, storeys: 8, lots: 6, rental: false, large: false, sort: 'added', home: M.DEFAULTS.home, cover: M.DEFAULTS.cover, open: M.DEFAULTS.large, mine: [] };
+  const start = { station: -1, storeys: 8, lots: 6, rental: false, large: false, sort: 'even', ...PRICES, home: M.DEFAULTS.home, cover: M.DEFAULTS.cover, open: M.DEFAULTS.large, mine: [] };
   const state = { ...start };
   let saved = null;
   try { saved = window.claude?.hot?.data ?? JSON.parse(localStorage.getItem(KEY)); } catch { /* storage is off */ }
   if (saved && typeof saved === 'object') for (const k of Object.keys(start)) if (typeof saved[k] === typeof start[k]) state[k] = saved[k];
   if (!M.CLASSES.includes(state.storeys)) state.storeys = 8;
-  if (!['added', 'easy', 'near'].includes(state.sort)) state.sort = 'added';
+  if (!['even', 'added', 'easy', 'near'].includes(state.sort)) state.sort = 'even';
   if (!Array.isArray(state.mine)) state.mine = [];
   window.claude?.hot?.snapshot?.(() => state);
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage is off */ } };
   const rules = () => ({ home: state.home, cover: state.cover, large: state.open });
 
-  let world, context, sites, shown = [], siteOf, limit = PAGE, map, ready = false, mine = [], editing = false, drawn = null, marker = null;
+  const million = (n) => `${n < 0 ? '−' : ''}$${num(Math.abs(n) / 1e6, 1)}M`;
+  const SHOW = { price: (v) => `$${num(v)}`, build: (v) => `${v}%`, stalls: (v) => num(v, 1), soft: (v) => `${v}%`, profit: (v) => `${v}%`, extra: (v) => `${v}%` };
+
+  let world, context, streets = [], sites, shown = [], siteOf, limit = PAGE, map, ready = false, mine = [], editing = false, drawn = null, marker = null;
 
   const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
   const inks = () => (dark()
@@ -35,6 +40,7 @@ import * as M from './model.js';
     $('home').value = state.home; $('home-o').textContent = `${state.home} m²`;
     $('cover').value = state.cover; $('cover-o').textContent = `${state.cover}%`;
     $('open').value = state.open; $('open-o').textContent = `${state.open}%`;
+    for (const k in SHOW) { $(k).value = state[k]; $(`${k}-o`).textContent = SHOW[k](state[k]); }
     const c = inks();
     $('heights').innerHTML = M.CLASSES.map((h, i) => `<button data-h="${h}" class="${h >= state.storeys ? 'in' : ''}" aria-pressed="${h === state.storeys}" aria-label="${tall(h)} storeys or more" style="background:${c.steps[i]};color:${c.on[i]}">${tall(h)}</button>`).join('');
   }
@@ -46,6 +52,8 @@ import * as M from './model.js';
   on('large', 'change', (t) => { state.large = t.checked; });
   on('sort', 'change', (t) => { state.sort = t.value; });
   for (const k of ['home', 'cover', 'open']) on(k, 'input', (t) => { state[k] = +t.value; });
+  for (const k in SHOW) on(k, 'input', (t) => { state[k] = +t.value; });
+  on('reset-money', 'click', () => Object.assign(state, PRICES));
   on('reset', 'click', () => { for (const k of ['home', 'cover', 'open']) state[k] = start[k]; });
   $('heights').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { const h = +b.dataset.h; change(() => { state.storeys = h; }); $('heights').querySelector(`[data-h="${h}"]`).focus(); } });
 
@@ -56,7 +64,7 @@ import * as M from './model.js';
     if (!world || waiting) return;
     waiting = requestAnimationFrame(() => {
       waiting = 0;
-      const all = sites.map((s) => ({ ...s, ...M.count(world, s.lots, s.shape, rules()) }));
+      const all = sites.map((s) => { const r = { ...s, ...M.count(world, s.lots, s.shape, rules()) }; return { ...r, money: money(r, s.about, state) }; });
       shown = M.choose(all, state);
       drawList();
       if (mine.length) drawDetail();
@@ -66,9 +74,13 @@ import * as M from './model.js';
   function drawList() {
     const c = inks(), key = mineKey();
     $('count').textContent = shown.length ? `${plural(shown.length, 'site')}` : 'No sites match';
+    const pay = shown.filter((s) => s.money.left > 0).length;
+    $('pay').textContent = shown.length ? `${num(pay)} cover their costs at $${num(state.price)} per sq ft, with land at assessed value plus ${state.extra}%.` : '';
+    const figure = (s) => (state.sort !== 'even' ? `+${num(s.added)}` : s.money.even == null ? 'No value' : `$${num(s.money.even)}`);
+    $('unit').textContent = state.sort === 'even' ? 'Right: sale price per sq ft needed to break even' : 'Right: homes added';
     $('list').innerHTML = shown.slice(0, limit).map((s) => {
       const i = M.CLASSES.indexOf(s.storeys);
-      return `<li><button data-id="${s.id}"${s.key === key ? ' aria-current="true"' : ''}><i style="background:${c.steps[i]};color:${c.on[i]}">${tall(s.storeys)}</i><span>${esc(s.name)}</span><b>+${num(s.added)}</b><small>${esc(context.stations[s.about.station][0])}, ${num(s.about.metres)} m · ${plural(s.lots.length, 'lot')}</small></button></li>`;
+      return `<li><button data-id="${s.id}"${s.key === key ? ' aria-current="true"' : ''}><i style="background:${c.steps[i]};color:${c.on[i]}">${tall(s.storeys)}</i><span>${esc(s.name)}</span><b>${figure(s)}</b><small>${esc(context.stations[s.about.station][0])}, ${num(s.about.metres)} m · ${plural(s.lots.length, 'lot')}</small></button></li>`;
     }).join('') || '<li class="note">Raise the number of lots, lower the height or pick another station.</li>';
     $('more').hidden = shown.length <= limit;
     $('csv').disabled = !shown.length;
@@ -76,9 +88,9 @@ import * as M from './model.js';
   $('more').addEventListener('click', () => { limit += 25; drawList(); });
   $('list').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { editing = false; choose(sites[b.dataset.id].lots, true); } });
   $('csv').addEventListener('click', async () => {
-    const head = ['site', 'station', 'metres_to_transit', 'planned_storeys', 'lots', 'site_m2', 'homes_estimated', 'homes_now', 'homes_added', 'title_count', 'rental_homes', 'building_share_of_value_pct', 'addresses'];
-    const body = shown.map((s) => [s.name, context.stations[s.about.station][0], s.about.metres, tall(s.storeys), s.lots.length, Math.round(s.area), s.homes, s.now, s.added, s.about.titles, s.about.rental, s.about.worth == null ? '' : Math.round(s.about.worth), s.about.lots.map((l) => l.address).join('; ')]);
-    const text = M.toCsv([[`First-look estimate, not zoning advice. Average home ${state.home} m2, lower floors cover ${state.cover}%, ${state.open}% of sites over 1 ha kept for streets and parks`], head, ...body]);
+    const head = ['site', 'station', 'metres_to_transit', 'planned_storeys', 'lots', 'site_m2', 'homes_estimated', 'homes_now', 'homes_added', 'title_count', 'rental_homes', 'building_share_of_value_pct', 'break_even_price_per_sqft', 'sales_value', 'building_and_parking', 'other_project_costs', 'government_charges', 'builder_profit', 'land_cost', 'left_over', 'addresses'];
+    const body = shown.map((s) => [s.name, context.stations[s.about.station][0], s.about.metres, tall(s.storeys), s.lots.length, Math.round(s.area), s.homes, s.now, s.added, s.about.titles, s.about.rental, s.about.worth == null ? '' : Math.round(s.about.worth), ...[s.money.even, s.money.sales, s.money.build, s.money.soft, s.money.charges, s.money.profit, s.money.land, s.money.left].map((v) => (v == null ? '' : Math.round(v))), s.about.lots.map((l) => l.address).join('; ')]);
+    const text = M.toCsv([[`First-look estimate, not zoning advice. Average home ${state.home} m2, lower floors cover ${state.cover}%, ${state.open}% of sites over 1 ha kept for streets and parks. Homes sell at $${state.price}/sq ft, construction ${state.build}% of the 2026 guide, ${state.stalls} parking stalls per home, other costs ${state.soft}%, profit ${state.profit}%, land at assessed value plus ${state.extra}%`], head, ...body]);
     const filename = 'burnaby-transit-sites.csv';
     try {
       if (window.claude?.use) {
@@ -113,7 +125,7 @@ import * as M from './model.js';
     }
   }
   function drawDetail() {
-    const r = M.count(world, mine, drawn, rules()), a = M.describe(world, mine), whole = M.connected(world, mine);
+    const r = M.count(world, mine, drawn, rules()), a = M.describe(world, mine), $m = money(r, a, state), whole = M.connected(world, mine);
     const heights = new Set(a.lots.map((l) => l.storeys));
     const notes = [], warn = (t) => notes.push(`<li class="warn">${t}</li>`), say = (t) => notes.push(`<li>${t}</li>`);
     if (!whole) warn('These lots do not all touch, so they cannot be one site.');
@@ -121,13 +133,14 @@ import * as M from './model.js';
     if (heights.size > 1) warn(`Planned heights differ. The lowest, ${tall(r.storeys)} storeys, is used.`);
     for (const l of a.lots) if (l.status) warn(`${esc(l.address || 'A lot')} ${WHY[l.status]}${l.application ? ` (${esc(l.application)})` : ''}.`);
     if (a.lots.some((l) => l.strata > 2)) warn(`Includes strata buildings with ${num(a.lots.reduce((s, l) => s + (l.strata > 2 ? l.strata : 0), 0))} titles.`);
-    if (a.rental) warn(`Likely rental building, about ${plural(a.rental, 'home')}. Tenant and replacement rules may apply.`);
+    if (a.rental) warn(`Likely rental building, about ${plural(a.rental, 'home')}. Tenant and replacement rules may apply, and their cost is not in the figures.`);
     if (a.stream > 0.05) warn('Partly inside a streamside protection area.');
     if (M.nearLine(world, mine, context.rail, 8)) warn('The SkyTrain line crosses or runs beside this site. The homes shown ignore it.');
     if (r.area > M.LARGE) say('Over 1 hectare, so new streets and parks are likely.');
     if (r.shops) say('The plan asks for commercial space here. One floor is set aside.');
     say(`${plural(a.titles, 'land title')} to buy.`);
     if (a.worth != null) say(`Buildings are about ${num(Math.round(a.worth / 5) * 5)}% of assessed value. A low share means the land matters more than what stands on it.`);
+    if ($m.share) say(`${num($m.share * 100)}% of homes must be below-market rentals. They are valued at 40% of the sale price.`);
     const zones = [...new Set(a.lots.map((l) => l.zone).filter(Boolean))];
     if (zones.length) say(`Zoned ${esc(zones.join(', '))} today.`);
     const at = [0, 1].map((k) => { const v = mine.flatMap((i) => world.lots[i].rings[0].map((p) => p[k])); return ((Math.min(...v) + Math.max(...v)) / 2).toFixed(6); });
@@ -135,6 +148,9 @@ import * as M from './model.js';
     $('detail').innerHTML = `<button id="close" aria-label="Close">×</button><h2>${esc(M.siteName(world, mine))}</h2>
       <p>${num(a.metres)} m from ${esc(context.stations[a.station][0])}, planned for ${tall(r.storeys)} storeys</p>
       <dl><div><dt>Homes</dt><dd>${num(r.homes)}</dd></div><div><dt>Today</dt><dd>${num(r.now)}</dd></div><div><dt>Land</dt><dd>${num(r.area)} m²</dd></div></dl>
+      <h3>${$m.even == null ? 'No assessed value for part of this site' : `Breaks even at $${num($m.even)} per sq ft`}</h3>
+      <table><tbody>${[['Home sales', $m.sales], ['Building and parking', -$m.build], ['Design, loans, selling', -$m.soft], ['Government charges', -$m.charges], [`Builder's profit`, -$m.profit], [`Land, assessed plus ${state.extra}%`, $m.land == null ? null : -$m.land]].map(([k, v]) => `<tr><th>${k}</th><td>${v == null ? 'unknown' : million(v)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><th>${$m.left == null ? 'Left to pay for land' : $m.left < 0 ? 'Short by' : 'Left over'}</th><td>${million($m.left == null ? $m.sales - $m.build - $m.soft - $m.charges - $m.profit : Math.abs($m.left))}</td></tr></tfoot></table>
       <ul>${notes.join('')}</ul>
       <p><a href="https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom=19&center=${at[1]},${at[0]}" target="_blank" rel="noopener">See the aerial photo in Google Maps</a></p>
       <button id="edit" aria-pressed="${editing}">${editing ? 'Click lots on the map, then finish here' : 'Add or remove lots'}</button>
@@ -146,29 +162,47 @@ import * as M from './model.js';
   }
 
   // ---------- address ----------
-  let hits = [], active = -1;
-  const norm = (s) => s.toLowerCase().replace(/[.,]/g, '').replace(/\bstreet\b/, 'st').replace(/\bavenue\b|\bave\b/, 'av').replace(/\bdrive\b/, 'dr').replace(/\broad\b/, 'rd').replace(/\bhighway\b|\bhwy\b/, 'hy').replace(/\bway\b/, 'wy').replace(/\bplace\b/, 'pl').replace(/\bcrescent\b/, 'cr').replace(/\bcourt\b/, 'ct').replace(/\s+/g, ' ').trim();
+  let hits = [], note = '', active = -1;
   function drawHits() {
-    $('matches').hidden = !hits.length;
-    $('search').setAttribute('aria-expanded', !!hits.length);
-    $('matches').innerHTML = hits.map((l, i) => `<li role="option" id="hit-${i}" data-i="${i}" aria-selected="${i === active}">${esc(l.address)}</li>`).join('');
+    const open = !!(hits.length || note);
+    $('matches').hidden = !open;
+    $('search').setAttribute('aria-expanded', open);
+    $('matches').innerHTML = (note ? `<li class="tip" role="presentation">${esc(note)}</li>` : '') + hits.map((h, i) => `<li role="option" id="hit-${i}" data-i="${i}" aria-selected="${i === active}">${esc(h.label)}</li>`).join('');
     if (active >= 0) $('search').setAttribute('aria-activedescendant', `hit-${active}`); else $('search').removeAttribute('aria-activedescendant');
   }
-  function go(l) { $('search').value = l.address; hits = []; active = -1; drawHits(); editing = false; choose(siteOf.get(l.id) || [l.id], true); if (map) marker = new maplibregl.Marker({ color: inks().ink }).setLngLat(l.rings[0][0]).addTo(map); }
-  $('search').addEventListener('input', () => {
-    const q = norm($('search').value);
-    hits = q.length > 1 && world ? world.lots.filter((l) => norm(l.address).startsWith(q)).slice(0, 7) : [];
+  const closeHits = () => { hits = []; note = ''; active = -1; drawHits(); };
+  function look() {
+    ({ hits, note } = streets.length ? find(streets, $('search').value) : { hits: [], note: $('search').value ? 'Addresses are still loading.' : '' });
     active = hits.length ? 0 : -1;
     drawHits();
-  });
+  }
+  function go(h) {
+    $('search').value = h.label;
+    $('search').blur(); // closes the phone keyboard so the map can be seen
+    closeHits();
+    editing = false;
+    if (h.lot >= 0) choose(siteOf.get(h.lot) || [h.lot], true);
+    else {
+      choose([]);
+      $('detail').innerHTML = `<button id="close" aria-label="Close">×</button><h2>${esc(h.label)}</h2><p>There is no estimate here. This app covers lots near rapid transit that the city plans for 8 storeys or more.</p>`;
+      $('detail').hidden = false;
+      $('close').addEventListener('click', () => choose([]));
+      map?.flyTo({ center: h.at, zoom: 16, pitch: 0, bearing: 0, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900 });
+      if (innerWidth <= 860) $('stage').scrollIntoView({ block: 'start' });
+    }
+    if (map) marker = new maplibregl.Marker({ color: inks().ink }).setLngLat(h.at).addTo(map);
+  }
+  $('search').addEventListener('input', look);
+  $('search').addEventListener('focus', () => { if ($('search').value) { $('search').select(); look(); } });
   $('search').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { hits = []; drawHits(); }
+    if (e.key === 'Escape') closeHits();
+    if (e.key === 'Enter' && !hits.length) look();
     if (!hits.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; drawHits(); }
     if (e.key === 'Enter') { e.preventDefault(); go(hits[active]); }
   });
-  $('search').addEventListener('blur', () => setTimeout(() => { hits = []; drawHits(); }, 150));
-  $('matches').addEventListener('pointerdown', (e) => { const li = e.target.closest('li'); if (li) { e.preventDefault(); go(hits[+li.dataset.i]); } });
+  $('search').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('search')) closeHits(); }, 150));
+  $('matches').addEventListener('pointerdown', (e) => { const li = e.target.closest('li'); e.preventDefault(); if (li?.dataset.i) { go(hits[+li.dataset.i]); } });
 
   // ---------- map ----------
   const fc = (features) => ({ type: 'FeatureCollection', features });
@@ -290,7 +324,8 @@ import * as M from './model.js';
   drawLegend();
   (async () => {
     try {
-      const [lots, others, list, ctx, buildings, meta] = await Promise.all(['lots', 'others', 'sites', 'context', 'buildings', 'meta'].map((f) => getJson(`data/${f}.json`)));
+      const [lots, others, list, ctx, buildings, meta, addresses] = await Promise.all(['lots', 'others', 'sites', 'context', 'buildings', 'meta', 'addresses'].map((f) => getJson(`data/${f}.json`)));
+      streets = addresses;
       context = { ...ctx, buildings };
       world = M.prepare(M.parseLots(lots), others);
       sites = M.parseSites(list).map((s) => ({ ...s, name: M.siteName(world, s.lots), about: M.describe(world, s.lots), key: [...s.lots].sort((a, b) => a - b).join() }));

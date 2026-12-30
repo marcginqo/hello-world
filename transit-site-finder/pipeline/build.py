@@ -21,6 +21,8 @@ STATIONS = {
     "Lake City Way": (504437, 5455762), "Sperling–Burnaby Lake": (502631, 5456266), "Burquitlam": (508014, 5456523),
     "Holdom": (501301, 5456885),
 }
+TYPES = {"AV": "AVENUE", "AVE": "AVENUE", "ST": "STREET", "DR": "DRIVE", "CR": "CRESCENT", "CRES": "CRESCENT", "CT": "COURT", "CRT": "COURT", "PL": "PLACE", "WY": "WAY", "HY": "HIGHWAY", "HWY": "HIGHWAY",
+         "RD": "ROAD", "BV": "BOULEVARD", "BLVD": "BOULEVARD", "CIR": "CIRCLE", "TERR": "TERRACE", "PKY": "PARKWAY", "CROSS": "CROSSING", "XG": "CROSSING", "PROM": "PROMENADE"}
 HEIGHTS = {"40+": 40, "30": 30, "20": 20, "12": 12, "8": 8}
 BUILT = .5        # existing height over this share of the planned height counts as already built up
 RENTAL_HOMES = 5  # the bylaw's replacement rules start at five purpose-built rental homes
@@ -78,6 +80,32 @@ def inside(points, other, columns):
     return j[~j.index.duplicated()].reindex(points.index)[columns]
 
 
+def addresses(titles, planned):
+    """Every civic address in the city, by street, with the number of its planned lot (or -1) and a point."""
+    q = read("parcels")
+    q["at"] = q.representative_point()
+    spot = q.drop_duplicates("GIS_ID").set_index("GIS_ID")["at"]
+    text = pd.concat([pd.DataFrame({"id": q.GIS_ID, "a": q.ADDRESS}), pd.DataFrame({"id": titles.BPD_GIS_ID, "a": titles.ADDR_FULL})]).dropna()
+    # "1201 6450 TELFORD AVE" is unit 1201. "7201 11TH AVE" has no unit.
+    m = text.a.str.strip().str.replace(r"\s+", " ", regex=True).str.extract(r"^(?:\S+ )??(\d+)[A-Z]? ((?:\d+(?:ST|ND|RD|TH) |[A-Z]).*)$")
+    text["n"], text["street"] = m[0], m[1]
+    text = text[text.n.notna() & text.id.isin(spot.index)]
+    def full(s):
+        w = s.split()
+        k = -2 if w[-1] in ("N", "S", "E", "W") and len(w) > 2 else -1
+        if len(w) > 1:
+            w[k] = TYPES.get(w[k], w[k])
+        return tidy(" ".join(w))
+    text["street"] = text.street.map({s: full(s) for s in text.street.unique()})
+    text["n"] = text.n.astype(int)
+    text = text[(text.n > 0) & ~text.street.str.contains(r"\b\d{3,}\b")].drop_duplicates(["street", "n"])
+    points = gpd.GeoDataFrame(geometry=gpd.GeoSeries(text.id.map(spot).values, crs=26910))
+    lot = gpd.sjoin(points, gpd.GeoDataFrame(geometry=planned.geometry.values, crs=26910), predicate="within")
+    text["lot"] = lot[~lot.index.duplicated()].index_right.reindex(range(len(text))).fillna(-1).astype(int).values
+    text["at"] = coords(shapely.get_coordinates(points.geometry.values), 5)
+    write("addresses.json", [[s, [[int(n), int(k), *at] for n, k, at in zip(g.n, g.lot, g["at"])]] for s, g in text.sort_values(["street", "n"]).groupby("street")])
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     names = list(STATIONS)
@@ -106,8 +134,11 @@ def main():
 
     t = pd.DataFrame(json.loads((RAW / "titles.json").read_text())).drop_duplicates("OBJECTID")
     t = t.rename(columns={"PTS_GROSS_LAND_VALUE_CURRENT": "land", "PTS_GROSS_IMPR_VALUE_CURRENT": "impr"})
+    # Unit records repeat the value of the whole lot, so each title counts once
+    t["pid"] = t.PTS_LTO_PID.fillna(t.OBJECTID.astype(str))
+    once = t[t.LEGAL_TYPE != "ALIAS"].drop_duplicates(["BPD_GIS_ID", "pid"])
     kind = t.groupby("BPD_GIS_ID").LEGAL_TYPE.value_counts().unstack(fill_value=0)
-    money = t.groupby("BPD_GIS_ID")[["land", "impr"]].sum()
+    money = once.groupby("BPD_GIS_ID")[["land", "impr"]].sum()
     get = lambda s: p.GIS_ID.map(s).fillna(0)
     p["strata"] = get(kind.STRATA).astype(int)
     p["alias"] = get(kind.ALIAS).astype(int)
@@ -115,6 +146,7 @@ def main():
     dense = t[t.PER_ZONING.fillna("").str.contains(r"CD.*RM\d[sr]")].BPD_GIS_ID
     p["dense"] = p.GIS_ID.isin(set(dense))
     total = get(money.land) + get(money.impr)
+    p["value"] = total
     p["worth"] = np.where(total > 0, get(money.impr) / total.replace(0, np.nan), np.nan)
 
     b = read("bldg")
@@ -183,8 +215,9 @@ def main():
         rows.append([tidy(r.ADDRESS) if isinstance(r.ADDRESS, str) else "", outline, int(r.storeys), r.shops, r.zone, int(r.station), round(r.metres),
                      round(r.geometry.area), r.strata, r.rental, r.homes, None if r.worth != r.worth else round(r.worth * 20) * 5,
                      None if r.tall != r.tall else round(r.tall), round(r.floor), round(r.stream, 2), status(i, r),
-                     active[i][0] if i in active else "", near[k]])
+                     active[i][0] if i in active else "", near[k], round(r.value / 1e4) or None])
     write("lots.json", rows)
+    addresses(t, planned)
     # Other lots within 30 m matter for tower spacing, whatever their plan says.
     rest = p[(p.storeys == 0) & (p.distance(shapely.union_all(planned.geometry.values)) < 30)]
     write("others.json", [rings(g, .3) for g in rest.geometry])

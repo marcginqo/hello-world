@@ -16,8 +16,8 @@ const EFFICIENCY = 0.85; // share of floor area inside homes
 export const LARGE = 10000; // square metres. Bigger sites need new streets and parks
 export const CLASSES = [8, 12, 20, 30, 40];
 
-export const parseLots = (rows) => rows.map(([address, rings, storeys, shops, zone, station, metres, area, strata, rental, homes, worth, tall, floor, stream, status, application, near], id) =>
-  ({ id, address, rings, storeys, shops, zone, station, metres, area, strata, rental, homes, worth, tall, floor, stream, status, application, near }));
+export const parseLots = (rows) => rows.map(([address, rings, storeys, shops, zone, station, metres, area, strata, rental, homes, worth, tall, floor, stream, status, application, near, value], id) =>
+  ({ id, address, rings, storeys, shops, zone, station, metres, area, strata, rental, homes, worth, tall, floor, stream, status, application, near, value }));
 export const parseSites = (rows) => rows.map(([lots, rings, storeys, top, base, kind, area, yard, upper, buildings], id) => ({ id, lots, rings, shape: { storeys, top, base, kind, area, yard, upper, buildings } }));
 
 // Metres on a flat plane around Burnaby, accurate to centimetres across a site
@@ -210,6 +210,7 @@ export function describe(world, ids) {
     titles: lots.reduce((a, l) => a + Math.max(1, l.strata), 0),
     rental: lots.reduce((a, l) => a + (l.rental ? l.homes : 0), 0),
     stream: Math.max(...lots.map((l) => l.stream)),
+    value: lots.some((l) => l.value == null) ? null : lots.reduce((a, l) => a + l.value, 0) * 1e4, // assessed dollars, null when a lot has none
     worth: worth.length ? worth.reduce((a, l) => a + l.worth * l.area, 0) / worth.reduce((a, l) => a + l.area, 0) : null,
   };
 }
@@ -228,7 +229,7 @@ export const siteName = (world, ids) => {
 
 export function choose(sites, f) {
   return sites.filter((s) => (f.station < 0 || s.about.station === f.station) && s.storeys >= f.storeys && s.about.lots.length <= f.lots && (f.rental || !s.about.rental) && (f.large || s.area <= LARGE) && s.reaches && s.added > 0)
-    .sort({ added: (a, b) => b.added - a.added, easy: (a, b) => a.about.titles - b.about.titles || b.added - a.added, near: (a, b) => a.about.metres - b.about.metres }[f.sort]);
+    .sort({ even: (a, b) => (a.money.even ?? Infinity) - (b.money.even ?? Infinity), added: (a, b) => b.added - a.added, easy: (a, b) => a.about.titles - b.about.titles || b.added - a.added, near: (a, b) => a.about.metres - b.about.metres }[f.sort]);
 }
 
 const cell = (v) => {
