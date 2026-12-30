@@ -72,7 +72,7 @@ aside, #tilt { position: absolute; background: var(--bg); border: 0; border-radi
 .swatch i { flex: none; width: 18px; height: 14px; margin-top: 3px; border-radius: 2px }
 #tilt { top: 12px; right: 56px; padding: 0 14px; font-weight: 700 }
 #tilt[aria-pressed=true] { background: var(--mine); color: var(--on-mine) }
-#detail { right: 12px; bottom: 36px; width: 356px; max-height: calc(100% - 120px); overflow-y: auto; padding: 16px }
+#detail { right: 12px; bottom: 36px; width: 356px; max-height: calc(100% - 192px); overflow-y: auto; padding: 16px }
 #detail h2 { margin-right: 38px }
 #detail p { margin: 4px 0 }
 #close { position: absolute; top: 6px; right: 6px; width: 44px; border: 0; background: none; font-size: 22px }

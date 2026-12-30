@@ -33,6 +33,8 @@ const PORT = 8097, shots = process.argv[2];
       await page.click('#list button');
       assert.match(await page.textContent('#detail'), /planned for (30|40\+) storeys/);
       await shot(page, 'site');
+      const [card, zoom] = await Promise.all(['#detail', '.maplibregl-ctrl-top-right .maplibregl-ctrl-group'].map((s) => page.locator(s).boundingBox()));
+      assert.ok(card.y >= zoom.y + zoom.height, 'the card must not sit under the zoom buttons');
       const [file] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]);
       assert.match(file.suggestedFilename(), /transit-sites/);
       const name = await page.textContent('#detail h2');
